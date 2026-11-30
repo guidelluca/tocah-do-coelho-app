@@ -10,6 +10,7 @@ import { NotificationProvider } from './src/context/NotificationContext';
 import { MoradorPinProvider } from './src/context/MoradorPinContext';
 import { UpdateBanner } from './src/components/UpdateBanner';
 import { SyncProvider, invalidateResources } from './src/data/store';
+import { OutboxProvider } from './src/data/outbox';
 import { useConfig } from './src/data/hooks';
 import { ensureConfig } from './src/services/api';
 import { FeedbackProvider } from './src/components/ui';
@@ -82,6 +83,7 @@ export default function App() {
       <ThemeProvider>
         <FeedbackProvider>
           <SyncProvider>
+          <OutboxProvider>
             <ResidentProvider>
               <NotificationProvider>
                 <MoradorPinProvider>
@@ -89,6 +91,7 @@ export default function App() {
                 </MoradorPinProvider>
               </NotificationProvider>
             </ResidentProvider>
+          </OutboxProvider>
           </SyncProvider>
         </FeedbackProvider>
       </ThemeProvider>

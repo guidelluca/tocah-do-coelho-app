@@ -9,6 +9,7 @@ import { useResident } from '../context/ResidentContext';
 import { useTheme } from '../theme/ThemeContext';
 import { useFinance } from '../data/hooks';
 import { invalidateResources, mutateResource } from '../data/store';
+import { FilaCard } from '../components/FilaCard';
 import { deleteFinanceEntry, getSettledHistory, isConflict, queryFor, settleAcerto, toggleContaStatus } from '../services/api';
 import { useResource } from '../data/store';
 import { dueInfo } from '../utils/date';
@@ -164,6 +165,7 @@ export function FinancesScreen() {
 
   return (
     <Screen title="Finanças" subtitle={fin.mesLabel ? `Finanças · ${fin.mesLabel}` : 'Finanças'} onRefresh={finance.refresh} footer={fab}>
+      <FilaCard resource="finance" />
       {/* Mês */}
       {(fin.availableMonths || []).length > 1 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm, paddingBottom: spacing.md }}>

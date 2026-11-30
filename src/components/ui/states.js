@@ -59,23 +59,31 @@ export function OfflineBanner({ onRetry, style }) {
   const { colors, radius, spacing } = useTheme();
   if (status.online && !status.waking) return null;
   const waking = status.online && status.waking;
-  const tone = waking ? { bg: colors.infoSoft, fg: 'info', icon: 'coffee-outline' } : { bg: colors.warningSoft, fg: 'onWarningSoft', icon: 'cloud-off-outline' };
-  const title = waking ? 'Acordando o servidor…' : status.source === 'cache' ? 'Sem conexão' : 'Sem conexão com o servidor';
-  const message = waking
-    ? 'No plano grátis ele dorme quando ninguém usa. Leva até 1 minuto.'
-    : status.cachedAt
-      ? `Mostrando dados salvos às ${formatDateTime(status.cachedAt)}.`
-      : status.source === 'cache'
-        ? 'Mostrando os últimos dados salvos.'
-        : 'Confira sua internet e tente de novo.';
-  return (
-    <View style={[styles.banner, { backgroundColor: tone.bg, borderRadius: radius.md, padding: spacing.md, marginBottom: spacing.md }, style]} accessibilityRole="alert">
-      <Icon name={tone.icon} size={20} color={tone.fg} />
-      <View style={{ flex: 1 }}>
-        <AppText variant="captionStrong" color={tone.fg}>{title}</AppText>
-        <AppText variant="caption" color={tone.fg}>{message}</AppText>
+  const salvoEm = status.cachedAt ? ` de ${formatDateTime(status.cachedAt)}` : '';
+  const semInternet = Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (waking || status.source === 'cache') {
+    const acordando = waking || !semInternet;
+    // Discreto: o app já mostra o que tinha salvo e aceita lançamentos (vão pela fila).
+    return (
+      <View style={[styles.pill, { backgroundColor: colors.surfaceAlt, borderRadius: radius.pill, paddingVertical: spacing.xs + 2, paddingHorizontal: spacing.md, marginBottom: spacing.md }, style]} accessibilityRole="text">
+        <Icon name="sync" size={14} color="textMuted" />
+        <AppText variant="caption" color="textMuted" style={{ flex: 1 }} numberOfLines={2}>
+          {acordando ? `Atualizando… mostrando o que já estava salvo${salvoEm}. Pode lançar normalmente.` : `Sem internet agora · dados salvos${salvoEm}. O que você lançar vai depois.`}
+        </AppText>
+        {!acordando && !!onRetry && (
+          <AppText variant="captionStrong" color="primary" onPress={onRetry} accessibilityRole="button">Tentar</AppText>
+        )}
       </View>
-      {!waking && !!onRetry && <Button label="Tentar" size="sm" variant="outline" onPress={onRetry} />}
+    );
+  }
+  return (
+    <View style={[styles.banner, { backgroundColor: colors.warningSoft, borderRadius: radius.md, padding: spacing.md, marginBottom: spacing.md }, style]} accessibilityRole="alert">
+      <Icon name="cloud-off-outline" size={20} color="onWarningSoft" />
+      <View style={{ flex: 1 }}>
+        <AppText variant="captionStrong" color="onWarningSoft">Sem conexão com o servidor</AppText>
+        <AppText variant="caption" color="onWarningSoft">Confira sua internet. O que você lançar fica salvo no celular e vai depois.</AppText>
+      </View>
+      {!!onRetry && <Button label="Tentar" size="sm" variant="outline" onPress={onRetry} />}
     </View>
   );
 }
@@ -96,4 +104,5 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', justifyContent: 'center' },
   emptyIcon: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 });

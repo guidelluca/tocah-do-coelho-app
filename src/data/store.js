@@ -54,6 +54,13 @@ export function invalidateResources(...resources) {
   });
 }
 
+/** Depois que o servidor acorda: recarrega o que está na tela com dado do cache ou com erro. */
+export function revalidateStale() {
+  entries.forEach((entry, key) => {
+    if (entry.listeners.size && entry.fetcher && !entry.promise && (entry.error || entry.updatedAt === 0)) revalidate(key);
+  });
+}
+
 /** Troca o dado em memória na hora (atualização otimista). */
 export function mutateResource(key, updater) {
   const entry = getEntry(key);
@@ -138,6 +145,7 @@ export function SyncProvider({ children }) {
           const changed = Object.keys(next).filter((k) => lastVersions[k] !== undefined && lastVersions[k] !== next[k]);
           const first = lastVersions.__startedAt === undefined;
           lastVersions = { ...next, __startedAt: state?.startedAt };
+          revalidateStale();
           if (restarted) invalidateResources(...Object.keys(next));
           else if (changed.length) invalidateResources(...changed);
           if (!first && Date.now() - lastFull > FULL_REFRESH_MS) {

@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { AppText, Avatar, BottomSheet, Button, Card, Chip, Icon, TextField, useFeedback } from '../../components/ui';
 import { useResident } from '../../context/ResidentContext';
 import { useTheme } from '../../theme/ThemeContext';
-import { addHouseExpense, addSettlements, isConflict, updateCollectiveExpense, updateFinanceEntry } from '../../services/api';
+import { isConflict, updateCollectiveExpense, updateFinanceEntry } from '../../services/api';
+import { enqueue } from '../../data/outbox';
 import { invalidateResources } from '../../data/store';
 import { brl, formatMoneyInput, moneyInputFromValue, toNumber, toSheetMoney } from '../../utils/money';
 import { autoObs, displayName, isLinkedToCollective, norm, sameName, userObs } from '../../utils/text';
@@ -126,23 +127,37 @@ export function EntrySheet({ open, kind, item, activeSheet, onClose, moradores =
     setSaving(true);
     try {
       let res;
+      // Lançamentos novos vão pela fila do app: ficam salvos no celular e chegam na planilha
+      // assim que o servidor responder (mesmo que ele esteja dormindo agora).
+      const viaFila = async (pedido, okMsg) => {
+        const out = await enqueue({ resources: ['finance'], autor: resident, ...pedido });
+        if (out.error) throw out.error;
+        return { message: out.sent ? okMsg : 'Salvo no celular. Vai para a planilha assim que o servidor acordar.', queued: !out.sent };
+      };
       if (kind === 'coletivo' && !editing) {
-        res = await addHouseExpense({ payer: form.payer, oQue: form.oQue.trim(), valor: toSheetMoney(form.valor), obs: form.obs.trim() });
-        res = { ...res, message: 'Gasto da casa lançado em Gastos coletivos.' };
+        res = await viaFila(
+          { action: 'addFinanceEntry', body: { entryType: 'gasto_coletivo', usuario: form.payer, payload: { quem: form.payer, oQue: form.oQue.trim(), quanto: toSheetMoney(form.valor), obs: form.obs.trim() } }, tipo: 'gasto', titulo: `${form.oQue.trim()} · pago por ${displayName(form.payer)}`, valor: toSheetMoney(form.valor) },
+          'Gasto da casa lançado em Gastos coletivos.'
+        );
       } else if (kind === 'divisao') {
         // Só acertos: uma linha por pessoa que deve a quem pagou. Se quem pagou entra na divisão,
         // a parte dele fica com ele (o total enviado é só a soma das partes dos devedores).
         const partes = debtors.length + (form.incluirPagador ? 1 : 0);
         const somaDevedores = previewShares(total, partes).slice(0, debtors.length).reduce((a, b) => a + b, 0);
         const obsFinal = [form.oQue.trim(), form.obs.trim(), form.incluirPagador ? `dividido em ${partes} com ${displayName(form.payer)}` : ''].filter(Boolean).join(' · ');
-        res = await addSettlements({ credor: form.payer, devedores: debtors, valorTotal: somaDevedores.toFixed(2), obs: obsFinal, expectedSheet: activeSheet });
-        res = { ...res, message: `${debtors.length} acerto(s) lançado(s) para ${displayName(form.payer)}.` };
+        res = await viaFila(
+          { action: 'addSettlements', body: { credor: form.payer, devedores: debtors, valorTotal: somaDevedores.toFixed(2), obs: obsFinal }, tipo: 'divisao', titulo: `${form.oQue.trim()} · ${debtors.map(displayName).join(', ')} devem a ${displayName(form.payer)}`, valor: somaDevedores.toFixed(2) },
+          `${debtors.length} acerto(s) lançado(s) para ${displayName(form.payer)}.`
+        );
       } else if (kind === 'coletivo') {
         const payload = { quem: form.payer, oQue: form.oQue.trim(), quanto: toSheetMoney(form.valor) };
         if (norm(form.obs) !== norm(userObs(item.obs))) payload.obs = form.obs.trim();
         res = await updateCollectiveExpense({ rowIndex: item.rowIndex, expected: { quem: item.quem, quanto: item.quanto, oQue: item.oQue }, payload, expectedSheet: activeSheet });
       } else if (kind === 'acerto' && !editing) {
-        res = await addSettlements({ credor: form.credor, devedores: debtors, valorTotal: toSheetMoney(form.valor), obs: form.obs.trim(), expectedSheet: activeSheet });
+        res = await viaFila(
+          { action: 'addSettlements', body: { credor: form.credor, devedores: debtors, valorTotal: toSheetMoney(form.valor), obs: form.obs.trim() }, tipo: 'acerto', titulo: `${debtors.map(displayName).join(', ')} → ${displayName(form.credor)}${form.obs.trim() ? ' · ' + form.obs.trim() : ''}`, valor: toSheetMoney(form.valor) },
+          'Acerto lançado.'
+        );
       } else if (kind === 'acerto') {
         res = await updateFinanceEntry({ entryType: 'acerto_individual', rowIndex: item.rowIndex, expected: { quem: item.quem, paraQuem: item.paraQuem, deveQuanto: item.deveQuanto }, payload: { quem: form.quem, paraQuem: form.paraQuem, deveQuanto: toSheetMoney(form.valor), obs: form.obs.trim() }, expectedSheet: activeSheet });
       } else if (kind === 'conta') {
@@ -154,7 +169,7 @@ export function EntrySheet({ open, kind, item, activeSheet, onClose, moradores =
           expectedSheet: activeSheet,
         });
       }
-      toast(res?.message || 'Salvo na planilha.', 'success');
+      toast(res?.message || 'Salvo na planilha.', res?.queued ? 'info' : 'success');
       onClose?.();
     } catch (e) {
       toastError(e, 'Não deu para salvar.');

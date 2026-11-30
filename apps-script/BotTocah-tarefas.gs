@@ -1839,10 +1839,20 @@ function arquivarFotosNoDrive_(ciclo, periodo, entregas) {
 /**
  * Roda de hora em hora: acorda o app (processa prazos), lê os avisos pendentes e manda os e-mails.
  */
+function manterServidorAcordado_() {
+  try {
+    UrlFetchApp.fetch(BACKEND_URL.replace(/\/api$/, '') + '/health', { muteHttpExceptions: true, followRedirects: true });
+  } catch (e) {}
+}
+
 function tickAvaliacaoTocah() {
   var hora = Number(Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'H'));
-  // De madrugada não cobra ninguém e deixa o servidor dormir (economiza as horas grátis do Render).
-  if (hora < 7) return;
+  // De madrugada não cobra ninguém, mas mantém o servidor acordado (o Render grátis dorme após 15 min
+  // sem uso; 24h por dia cabe nas 750 h/mês do plano grátis). Assim o app nunca abre "dormindo".
+  if (hora < 7) {
+    manterServidorAcordado_();
+    return;
+  }
   var erroTick = '';
   try {
     // Também mantém o servidor acordado de dia (o Render grátis dorme após 15 min sem uso).
@@ -2037,6 +2047,7 @@ function ligarTudoAutomatico() {
       '• Escala da semana por e-mail: segunda 8h\n' +
       '• Lembretes diários: todo dia 8h\n' +
       '• Cobrança de entrega e de avaliação: a cada 10 min (das 7h à meia-noite), só para quem ainda deve\n' +
+      '• Servidor do app acordado 24h (ping a cada 10 min): o app não abre mais dormindo\n' +
       '• Escala no app: segunda 1h e todo dia 7h\n' +
       '• Máquina de lavar: e-mail às 8h para quem lava no dia\n\n' +
       'Não precisa fazer mais nada: segue rodando toda semana.');

@@ -1687,7 +1687,10 @@ const postActions = {
     if (!Number.isFinite(numeric) || numeric === 0) throw httpError(400, 'Valor inválido.');
     const signed = tipo === 'saida' ? -Math.abs(numeric) : Math.abs(numeric);
     const finalObs = [String(obs || '').trim(), autor ? `por ${String(autor).trim()}` : ''].filter(Boolean).join(' • ');
-    await appendRow('Caixinha!A:D', [spDateBr(), String(descricao).trim(), signed, finalObs]);
+    // Lançado com o servidor dormindo: vale a data em que a pessoa lançou no app (até 7 dias atrás).
+    const lancadoEm = body.queued && body.lancadoEm ? new Date(body.lancadoEm) : null;
+    const quando = lancadoEm && !Number.isNaN(lancadoEm.getTime()) && Date.now() - lancadoEm.getTime() < 7 * 86400000 && lancadoEm.getTime() <= Date.now() + 60000 ? lancadoEm : new Date();
+    await appendRow('Caixinha!A:D', [spDateBr(quando), String(descricao).trim(), signed, finalObs]);
     bump('caixinha');
     return { ok: true, message: 'Movimentação adicionada na caixinha.' };
   },
@@ -2133,6 +2136,34 @@ const postActions = {
 const recentRequests = new Map();
 const REQUEST_TTL_MS = 15 * 60 * 1000;
 
+/**
+ * Pedidos que o app guardou enquanto o servidor dormia (fila do app) podem chegar de novo depois
+ * de um cold start, quando a memória acima já foi apagada. Esses (body.queued) ficam registrados
+ * na aba PedidosApp e nunca gravam duas vezes.
+ */
+const PEDIDOS_SHEET = 'PedidosApp';
+const PEDIDOS_HEADER = ['requestId', 'quando', 'action', 'quem', 'resumo'];
+let pedidosGravados = null; // Set de requestIds já gravados (carregado da aba uma vez)
+
+async function pedidosConhecidos() {
+  if (pedidosGravados) return pedidosGravados;
+  const rows = await readRangeOrEmpty(`${PEDIDOS_SHEET}!A:A`, { fresh: true });
+  pedidosGravados = new Set(rows.slice(1).map((r) => String(r[0] || '').trim()).filter(Boolean));
+  return pedidosGravados;
+}
+
+async function registrarPedido(body, result) {
+  try {
+    await ensureSheetExists(PEDIDOS_SHEET, PEDIDOS_HEADER);
+    const quem = body.autor || body.usuario || body.credor || body.payer || body.actor || '';
+    const resumo = String(result?.message || '').slice(0, 200);
+    await appendRow(`${PEDIDOS_SHEET}!A:E`, [body.requestId, new Date().toISOString(), body.action, quem, resumo]);
+    (await pedidosConhecidos()).add(body.requestId);
+  } catch (error) {
+    console.error('[pedidos] não deu para registrar', body.requestId, error?.message);
+  }
+}
+
 function cleanupRequests() {
   const now = Date.now();
   for (const [key, entry] of recentRequests) if (entry.at + REQUEST_TTL_MS < now) recentRequests.delete(key);
@@ -2444,7 +2475,21 @@ app.post('/api', async (req, res) => {
         const result = await seen.promise;
         return res.json({ ...result, deduplicated: true });
       }
-      const promise = runPost(body);
+      if (body.queued && (await pedidosConhecidos()).has(requestId)) {
+        return res.json({ ok: true, deduplicated: true, message: 'Já estava salvo na planilha.' });
+      }
+      const promise = body.queued
+        ? withWriteLock(async () => {
+            // Confere de novo dentro da fila de escrita: dois aparelhos podem mandar ao mesmo tempo.
+            if ((await pedidosConhecidos()).has(requestId)) return { ok: true, deduplicated: true, message: 'Já estava salvo na planilha.' };
+            return { __run: true };
+          }).then(async (pre) => {
+            if (!pre.__run) return pre;
+            const result = await runPost(body);
+            await registrarPedido(body, result);
+            return result;
+          })
+        : runPost(body);
       recentRequests.set(requestId, { at: Date.now(), promise });
       try {
         return res.json(await promise);

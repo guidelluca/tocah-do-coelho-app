@@ -87,11 +87,12 @@ export function subscribeApiConnectionStatus(listener) {
 }
 
 /* ----------------------------------------------------------------------
- * Cache offline (AsyncStorage, 24h)
+ * Cache offline (AsyncStorage). Guarda a última resposta de cada tela por até 60 dias:
+ * o app abre na hora com o que já tinha, mesmo com o servidor dormindo.
  * -------------------------------------------------------------------- */
 
 const CACHE_KEY_PREFIX = '@tocah_api_cache:';
-const MAX_CACHE_AGE_MS = 1000 * 60 * 60 * 24;
+const MAX_CACHE_AGE_MS = 1000 * 60 * 60 * 24 * 60;
 
 function cacheKey(query) {
   return `${CACHE_KEY_PREFIX}${query}`;
@@ -236,6 +237,15 @@ async function postAction(action, body = {}, { timeoutMs = 30000 } = {}) {
     }
     throw error;
   }
+}
+
+/**
+ * Envio de um pedido guardado na fila do app (data/outbox.js). Usa sempre o mesmo requestId,
+ * e marca queued: o servidor confere na aba PedidosApp para nunca gravar duas vezes.
+ */
+export async function sendQueuedPost(action, body, requestId, { timeoutMs = 60000 } = {}) {
+  const payload = JSON.stringify({ ...body, action, requestId, queued: true });
+  return requestWithFallback('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload }, { timeoutMs, retries: 0 });
 }
 
 export function isConflict(error) {

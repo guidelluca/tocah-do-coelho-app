@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { View } from 'react-native';
-import { addCaixinhaEntry, getCaixinhaStatement, queryFor } from '../services/api';
+import { getCaixinhaStatement, queryFor } from '../services/api';
+import { enqueue, useOutbox } from '../data/outbox';
+import { FilaCard, somaPendente } from './FilaCard';
 import { invalidateResources, useResource } from '../data/store';
 import { useResident } from '../context/ResidentContext';
 import { useTheme } from '../theme/ThemeContext';
@@ -12,6 +14,8 @@ export function CaixinhaSheet({ visible, onClose, saldo }) {
   const { resident } = useResident();
   const { toast, toastError } = useFeedback();
   const statement = useResource('caixinhaStatement', getCaixinhaStatement, { resources: ['caixinha'], cacheQuery: queryFor('getCaixinhaStatement'), enabled: visible });
+  const filaCaixinha = useOutbox('caixinha');
+  const pendente = somaPendente(filaCaixinha);
   const [mode, setMode] = useState('extrato');
   const [tipo, setTipo] = useState('entrada');
   const [descricao, setDescricao] = useState('');
@@ -28,8 +32,18 @@ export function CaixinhaSheet({ visible, onClose, saldo }) {
     if (Object.keys(nextErrors).length) return;
     setSaving(true);
     try {
-      await addCaixinhaEntry({ tipo, descricao: descricao.trim(), valor: toSheetMoney(valor), obs: obs.trim(), autor: resident });
-      toast(tipo === 'saida' ? 'Saída registrada na caixinha.' : 'Entrada registrada na caixinha.', 'success');
+      const out = await enqueue({
+        action: 'addCaixinhaEntry',
+        body: { tipo, descricao: descricao.trim(), valor: toSheetMoney(valor), obs: obs.trim(), autor: resident, lancadoEm: new Date().toISOString() },
+        resources: ['caixinha'],
+        tipo,
+        titulo: descricao.trim(),
+        valor: toSheetMoney(valor),
+        autor: resident,
+      });
+      if (out.error) throw out.error;
+      if (out.sent) toast(tipo === 'saida' ? 'Saída registrada na caixinha.' : 'Entrada registrada na caixinha.', 'success');
+      else toast('Salvo no celular. Vai para a caixinha da planilha assim que o servidor acordar.', 'info');
       setDescricao('');
       setValor('');
       setObs('');
@@ -54,7 +68,14 @@ export function CaixinhaSheet({ visible, onClose, saldo }) {
       <View style={{ backgroundColor: colors.successSoft, borderRadius: radius.lg, padding: spacing.lg, marginBottom: spacing.md }}>
         <AppText variant="overline" color="onSuccessSoft">Saldo atual</AppText>
         <MoneyText value={saldo} variant="display" color="onSuccessSoft" />
+        {!!pendente && (
+          <AppText variant="caption" color="onSuccessSoft">
+            {pendente > 0 ? '+ ' : '− '}
+            <MoneyText value={Math.abs(pendente)} variant="captionStrong" color="onSuccessSoft" /> esperando o servidor · fica <MoneyText value={(toNumber(saldo) || 0) + pendente} variant="captionStrong" color="onSuccessSoft" />
+          </AppText>
+        )}
       </View>
+      {mode === 'extrato' && <FilaCard resource="caixinha" />}
       <Segmented value={mode} onChange={setMode} options={[{ value: 'extrato', label: 'Extrato' }, { value: 'novo', label: 'Nova movimentação' }]} style={{ marginBottom: spacing.md }} />
       {mode === 'novo' ? (
         <View>
@@ -63,8 +84,10 @@ export function CaixinhaSheet({ visible, onClose, saldo }) {
           <TextField label="Valor" prefix="R$" value={valor} onChangeText={(t) => setValor(formatMoneyInput(t))} keyboardType="numeric" placeholder="0,00" error={errors.valor} />
           <TextField label="Observação (opcional)" value={obs} onChangeText={setObs} placeholder="Onde comprou, etc." hint={`Fica registrado como lançado por ${resident}.`} />
         </View>
-      ) : statement.loading ? (
+      ) : statement.loading && !statement.data ? (
         <SkeletonCard lines={4} />
+      ) : !items.length && statement.error ? (
+        <EmptyState icon="cloud-sync-outline" title="Extrato chega quando o servidor acordar" message="Você já pode registrar entradas e saídas: elas ficam salvas no celular." compact />
       ) : !items.length ? (
         <EmptyState icon="piggy-bank-outline" title="Nada no extrato ainda" compact />
       ) : (
