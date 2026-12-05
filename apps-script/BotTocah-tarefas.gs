@@ -90,6 +90,13 @@ function abrirMenuBotTarefas() {
       .addItem('Ligar lembrete da máquina (todo dia 8h)', 'ligarLembretesMaquina')
       .addItem('Desligar lembretes da máquina', 'desligarLembretesMaquina');
 
+  var gastosMenu = ui.createMenu('Avisos de gastos (e-mail)')
+      .addItem('Conferir gastos novos agora', 'verificarNovosGastosManual')
+      .addItem('Teste: e-mail do último gasto só para mim', 'testeAvisoGasto')
+      .addSeparator()
+      .addItem('Ligar avisos de gastos', 'ligarAvisosGastos')
+      .addItem('Desligar avisos de gastos', 'desligarAvisosGastos');
+
   var rodizio = ui.createMenu('Rodízio')
       .addItem('Pular rodízio (geral)', 'alertaAvancarRodizio')
       .addItem('Pular só o banheirão', 'alertaAvancarBanheirao');
@@ -100,6 +107,7 @@ function abrirMenuBotTarefas() {
       .addSubMenu(banheirao)
       .addSubMenu(cobrancas)
       .addSubMenu(maquina)
+      .addSubMenu(gastosMenu)
       .addSeparator()
       .addItem('Ligar tudo automático', 'ligarTudoAutomatico')
       .addItem('Desligar tudo automático', 'desligarTudoAutomatico')
@@ -1872,6 +1880,11 @@ function tickAvaliacaoTocah() {
     registrarLog('ERRO cobrança de avaliação', String(e));
   }
   try {
+    verificarNovosGastos_();
+  } catch (e) {
+    registrarLog('ERRO avisos de gastos', String(e));
+  }
+  try {
     if (Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'u') === '1') limparMarcasAntigas_();
   } catch (e) {}
   salvarStatusApps_({ erro: estado ? '' : erroTick || 'não deu pra ler o estado do app' });
@@ -2039,6 +2052,9 @@ function ligarTudoAutomatico() {
   apagarGatilhos_('lembreteMaquinaHoje');
   apagarGatilhos_('lembreteMaquinaAmanha');
   ScriptApp.newTrigger('lembreteMaquinaHoje').timeBased().everyDays(1).atHour(8).inTimezone(tz).create();
+  if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'marcarEdicaoFinancas_'; })) {
+    ScriptApp.newTrigger('marcarEdicaoFinancas_').forSpreadsheet(SpreadsheetApp.getActiveSpreadsheet()).onEdit().create();
+  }
   // O lembrete de domingo fica de fora: a cobrança automática já avisa domingo 9h, 18h e 22h.
   try { publicarEscalaParaApp(); } catch (e) {}
   try { tickAvaliacaoTocah(); } catch (e) {}
@@ -2049,7 +2065,8 @@ function ligarTudoAutomatico() {
       '• Cobrança de entrega e de avaliação: a cada 10 min (das 7h à meia-noite), só para quem ainda deve\n' +
       '• Servidor do app acordado 24h (ping a cada 10 min): o app não abre mais dormindo\n' +
       '• Escala no app: segunda 1h e todo dia 7h\n' +
-      '• Máquina de lavar: e-mail às 8h para quem lava no dia\n\n' +
+      '• Máquina de lavar: e-mail às 8h para quem lava no dia\n' +
+      '• Gastos novos (app ou planilha): e-mail para os envolvidos em até 10 min\n\n' +
       'Não precisa fazer mais nada: segue rodando toda semana.');
 }
 
@@ -2927,4 +2944,350 @@ function desligarLembretesMaquina() {
   apagarGatilhos_('lembreteMaquinaHoje');
   apagarGatilhos_('lembreteMaquinaAmanha');
   alertaSeguro_('Lembretes da máquina desligados.');
+}
+
+
+/* =====================================================================
+ * AVISOS DE GASTOS · e-mail para os envolvidos a cada gasto novo
+ *
+ * A cada 10 min (junto do tick) o script lê o mês atual pelo servidor do app (mesma leitura das
+ * Finanças do app) e compara com o que já tinha visto. Vale para o que entra pelo app E para o que
+ * alguém digita direto na planilha.
+ *   • Gasto coletivo novo → e-mail para todos da casa (quem pagou, o quê, valor, parte de cada um).
+ *   • Acerto/divisão novo → e-mail para quem deve (quanto e para quem) e para quem recebe.
+ *   • Valor corrigido na mesma linha → e-mail "gasto corrigido" (de → para).
+ * Quem está digitando na planilha não recebe aviso pela metade: o script espera 3 min sem edição.
+ * Na 1ª vez de cada mês ele só memoriza o que já existe (não manda nada do que é antigo).
+ * ===================================================================== */
+
+var CHAVE_AVISOS_GASTOS = 'avisoGastosLigado';
+
+function avisosGastosLigados_() {
+  return PropertiesService.getScriptProperties().getProperty(CHAVE_AVISOS_GASTOS) !== 'nao';
+}
+
+/** Gatilho "Ao editar": anota a hora da última edição numa aba de mês (para não avisar no meio da digitação). */
+function marcarEdicaoFinancas_(e) {
+  try {
+    var nome = e && e.range ? e.range.getSheet().getName() : '';
+    if (/^[A-Za-zÇç]{3}[_\s-]+\d{4}$/.test(nome)) {
+      PropertiesService.getScriptProperties().setProperty('ultimaEdicaoFinancas', String(Date.now()));
+    }
+  } catch (err) {}
+}
+
+function numDinheiro_(v) {
+  if (typeof v === 'number') return v;
+  var raw = String(v || '').replace(/[^\d,.-]/g, '');
+  if (!raw) return 0;
+  if (raw.indexOf(',') >= 0) raw = raw.replace(/\./g, '').replace(',', '.');
+  var n = Number(raw);
+  return isFinite(n) ? n : 0;
+}
+
+function fmtDinheiro_(n) {
+  var neg = n < 0;
+  var partes = Math.abs(Math.round(n * 100) / 100).toFixed(2).split('.');
+  partes[0] = partes[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return (neg ? '− ' : '') + 'R$ ' + partes[0] + ',' + partes[1];
+}
+
+function escHtml_(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function lerFinancasDoApp_() {
+  try {
+    var r = UrlFetchApp.fetch(BACKEND_URL + '?action=getFinanceSnapshot', { muteHttpExceptions: true, followRedirects: true });
+    if (r.getResponseCode() !== 200) return null;
+    var j = JSON.parse(r.getContentText());
+    return j && j.ok !== false && j.mesReferencia ? j : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function itensDoMes_(snap) {
+  var itens = [];
+  (snap.gastosColetivos || []).forEach(function (g) {
+    itens.push({ tipo: 'coletivo', linha: g.rowIndex, quem: g.quem, oQue: g.oQue || '', valor: numDinheiro_(g.quanto), obs: g.obs || '' });
+  });
+  (snap.acertosIndividuais || []).forEach(function (a) {
+    itens.push({ tipo: 'acerto', linha: a.rowIndex, quem: a.quem, paraQuem: a.paraQuem || '', valor: numDinheiro_(a.deveQuanto), obs: a.obs || '' });
+  });
+  itens.forEach(function (it) {
+    it.id = it.tipo === 'coletivo' ?
+        ['C', normNome_(it.quem), String(it.oQue).trim().toLowerCase(), it.valor.toFixed(2)].join('|') :
+        ['A', normNome_(it.quem), normNome_(it.paraQuem), it.valor.toFixed(2), String(it.obs).trim().toLowerCase()].join('|');
+  });
+  return itens;
+}
+
+/** Morador da casa (com e-mail) pelo nome escrito na planilha. */
+function moradorPorNome_(nome) {
+  var n = normNome_(nome);
+  if (!n) return null;
+  return getListaMoradores(true).filter(function (m) {
+    var mn = normNome_(m.nome);
+    return mn === n || n.indexOf(mn) === 0 || mn.indexOf(n) === 0;
+  })[0] || null;
+}
+
+function verificarNovosGastos_(opcoes) {
+  opcoes = opcoes || {};
+  if (!opcoes.forcar && !avisosGastosLigados_()) return 'Avisos de gastos desligados.';
+  var props = PropertiesService.getScriptProperties();
+  var ultimaEd = Number(props.getProperty('ultimaEdicaoFinancas') || 0);
+  if (!opcoes.forcar && Date.now() - ultimaEd < 3 * 60 * 1000) return 'Alguém está editando a planilha; confiro de novo em 10 min.';
+  var snap = lerFinancasDoApp_();
+  if (!snap) return 'O servidor do app não respondeu; confiro de novo em 10 min.';
+
+  var chave = 'gastosVistos:' + snap.mesReferencia;
+  var itens = itensDoMes_(snap);
+  var vistosRaw = props.getProperty(chave);
+  var salvar = function () {
+    props.setProperty(chave, JSON.stringify(itens.map(function (it) { return [it.id, it.linha]; })));
+  };
+  if (!vistosRaw) {
+    salvar();
+    return 'Primeira leitura de ' + snap.mesReferencia + ': ' + itens.length + ' lançamentos memorizados (nada enviado).';
+  }
+  var vistos = JSON.parse(vistosRaw); // [[id, linha], ...]
+  var contagem = {};
+  vistos.forEach(function (v) { contagem[v[0]] = (contagem[v[0]] || 0) + 1; });
+  var novos = [];
+  itens.forEach(function (it) {
+    if (contagem[it.id]) contagem[it.id] -= 1;
+    else novos.push(it);
+  });
+  // O que sumiu (ainda sobrou na contagem) e estava na mesma linha de um novo = valor corrigido.
+  var sumiram = {};
+  vistos.forEach(function (v) {
+    if (contagem[v[0]] > 0) {
+      sumiram[v[1]] = v[0];
+      contagem[v[0]] -= 1;
+    }
+  });
+  if (!novos.length) {
+    salvar();
+    return 'Nenhum gasto novo em ' + snap.mesReferencia + '.';
+  }
+  var enviados = 0;
+  // Acertos lançados juntos (mesmo credor + mesma obs) viram um e-mail só para quem recebe.
+  var grupos = {};
+  novos.forEach(function (it) {
+    var antes = sumiram[it.linha];
+    if (antes && antes.charAt(0) === (it.tipo === 'coletivo' ? 'C' : 'A')) {
+      it.corrigido = { valorAntes: Number(antes.split('|')[it.tipo === 'coletivo' ? 3 : 3]) };
+    }
+    if (it.tipo === 'coletivo') {
+      enviados += enviarAvisoColetivo_(it, snap, opcoes);
+    } else {
+      var g = normNome_(it.paraQuem) + '|' + String(it.obs).trim().toLowerCase();
+      (grupos[g] = grupos[g] || []).push(it);
+    }
+  });
+  Object.keys(grupos).forEach(function (g) { enviados += enviarAvisoAcertos_(grupos[g], snap, opcoes); });
+  if (!opcoes.para) salvar();
+  registrarLog('Avisos de gastos', novos.length + ' lançamento(s) novo(s) em ' + snap.mesReferencia + ' · ' + enviados + ' e-mail(s)');
+  return novos.length + ' lançamento(s) novo(s) · ' + enviados + ' e-mail(s) enviado(s).';
+}
+
+/* ---------- Montagem dos e-mails de gastos ---------- */
+
+function htmlLinhaValor_(rotulo, valor, destaque) {
+  var ff = htmlEmailFontStack();
+  return '<tr>' +
+      '<td style="padding:7px 0;font-family:' + ff + ';font-size:14px;font-weight:700;color:' + TOCAH_COR.textMuted + ';">' + rotulo + '</td>' +
+      '<td align="right" style="padding:7px 0;font-family:' + ff + ';font-size:' + (destaque ? '18px' : '14px') + ';font-weight:900;color:' +
+      (destaque ? TOCAH_COR.primary : TOCAH_COR.text) + ';white-space:nowrap;">' + valor + '</td></tr>';
+}
+
+function htmlTabelaValores_(linhas) {
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">' + linhas.join('') + '</table>';
+}
+
+function htmlTituloCard_(t) {
+  return '<div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:' + TOCAH_COR.textSubtle + ';margin:0 0 8px;">' + t + '</div>';
+}
+
+function htmlHeroGasto_(overline, valor, titulo, sub, emoji) {
+  var ff = htmlEmailFontStack();
+  return '<tr><td style="padding:0 0 14px;">' +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border-radius:28px;' +
+      'background-color:' + TOCAH_COR.primary + ';background-image:linear-gradient(150deg,' + TOCAH_COR.primary + ' 0%,' + TOCAH_COR.primaryDark + ' 100%);">' +
+      '<tr><td align="center" style="padding:24px 22px;font-family:' + ff + ';">' +
+      '<div style="font-size:11px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:rgba(255,255,255,0.78);">' + overline + '</div>' +
+      '<div style="margin:14px 0 4px;font-size:34px;line-height:1;">' + (emoji || '🧾') + '</div>' +
+      '<div style="margin-top:8px;font-size:34px;font-weight:900;line-height:1.1;color:#FFFFFF;">' + valor + '</div>' +
+      '<div style="margin-top:8px;font-size:17px;font-weight:800;line-height:1.3;color:#FFFFFF;">' + titulo + '</div>' +
+      (sub ? '<div style="margin-top:6px;font-size:13px;font-weight:600;line-height:1.5;color:rgba(255,255,255,0.86);">' + sub + '</div>' : '') +
+      '</td></tr></table></td></tr>\n';
+}
+
+function htmlRodapeGastos_() {
+  return '<tr><td align="center" style="padding:10px 16px 0;font-family:' + htmlEmailFontStack() + ';">\n' +
+      htmlEmailBotaoApp_() +
+      '<div style="margin-top:8px;font-size:11px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:' + TOCAH_COR.textSubtle + ';">🐰 República Tocah do Coelho</div>\n' +
+      '<div style="margin-top:6px;font-size:12px;font-weight:600;line-height:1.5;color:' + TOCAH_COR.textSubtle + ';">' +
+      'Aviso automático das finanças da casa: sai sempre que entra um gasto novo, pelo app ou direto na planilha. Algo errado? Corrija no app (Finanças) ou avise no grupo.</div>\n' +
+      '</td></tr>\n';
+}
+
+/** Totais do mês do morador (aba do mês): "seu total" e o que deve/recebe em acertos. */
+function htmlResumoMorador_(nome, snap) {
+  var n = normNome_(nome);
+  var linha = (snap.residents || []).filter(function (r) { return normNome_(r.nome) === n || normNome_(r.nome).indexOf(n) === 0; })[0];
+  var deve = 0, recebe = 0;
+  (snap.acertosIndividuais || []).forEach(function (a) {
+    if (normNome_(a.quem) === n) deve += numDinheiro_(a.deveQuanto);
+    if (normNome_(a.paraQuem) === n) recebe += numDinheiro_(a.deveQuanto);
+  });
+  var linhas = [];
+  if (linha && linha.total) linhas.push(htmlLinhaValor_('Seu total do mês até agora', fmtDinheiro_(numDinheiro_(linha.total)), true));
+  linhas.push(htmlLinhaValor_('Você deve em acertos', fmtDinheiro_(deve)));
+  linhas.push(htmlLinhaValor_('Te devem em acertos', fmtDinheiro_(recebe)));
+  return htmlEmailCard_(htmlTituloCard_('Seu mês · ' + escHtml_(snap.mesLabel || snap.mesReferencia)) + htmlTabelaValores_(linhas));
+}
+
+function htmlUltimosColetivos_(snap, destaqueLinha) {
+  var lista = (snap.gastosColetivos || []).slice(-5).reverse();
+  if (!lista.length) return '';
+  var total = (snap.gastosColetivos || []).reduce(function (acc, g) { return acc + numDinheiro_(g.quanto); }, 0);
+  var linhas = lista.map(function (g) {
+    var novo = g.rowIndex === destaqueLinha;
+    return htmlLinhaValor_((novo ? '🆕 ' : '') + escHtml_(g.oQue || 'Gasto') + ' <span style="font-weight:600;color:' + TOCAH_COR.textSubtle + ';">· ' + escHtml_(nomeCurto_(g.quem)) + '</span>', fmtDinheiro_(numDinheiro_(g.quanto)));
+  });
+  linhas.push(htmlLinhaValor_('Total de gastos da casa no mês', fmtDinheiro_(total), true));
+  return htmlEmailCard_(htmlTituloCard_('Últimos gastos da casa') + htmlTabelaValores_(linhas));
+}
+
+function enviarAvisoColetivo_(it, snap, opcoes) {
+  var moradores = getListaMoradores();
+  var nDiv = (snap.residents || []).length || moradores.length || 5;
+  var parte = it.valor / nDiv;
+  var pagador = moradorPorNome_(it.quem);
+  var nomePag = pagador ? nomeCurto_(pagador.nome) : it.quem;
+  var destinos = opcoes.para ? [{ nome: pagador ? pagador.nome : 'GUILHERME', email: opcoes.para }] : moradores;
+  var n = 0;
+  destinos.forEach(function (m) {
+    if (!m.email) return;
+    var ehPagador = pagador && normNome_(m.nome) === normNome_(pagador.nome);
+    var corrigido = it.corrigido;
+    var titulo = corrigido ? 'Gasto da casa corrigido' : (ehPagador ? 'Seu gasto entrou na planilha' : nomePag + ' lançou um gasto da casa');
+    var sub = escHtml_(it.oQue || 'Gasto da casa') + (corrigido ? ' · antes ' + fmtDinheiro_(corrigido.valorAntes) : '');
+    var linhas = [
+      htmlLinhaValor_('Quem pagou', escHtml_(nomePag)),
+      htmlLinhaValor_('Valor total', fmtDinheiro_(it.valor)),
+      htmlLinhaValor_('Dividido por', nDiv + ' moradores'),
+      htmlLinhaValor_(ehPagador ? 'Sua parte (o resto volta pra você no fechamento)' : 'Sua parte', fmtDinheiro_(parte), true),
+    ];
+    if (it.obs) linhas.push(htmlLinhaValor_('Obs.', escHtml_(it.obs)));
+    var html =
+        htmlEmailDocOpen(nomePag + ' · ' + (it.oQue || 'gasto da casa') + ' · ' + fmtDinheiro_(it.valor) + ' · sua parte ' + fmtDinheiro_(parte)) +
+        htmlHeroGasto_('Gasto da casa · ' + escHtml_(snap.mesLabel || snap.mesReferencia), fmtDinheiro_(it.valor), titulo, sub, corrigido ? '✏️' : '🛒') +
+        htmlEmailCorpoAbre() +
+        '<tr><td>' + htmlEmailCard_(htmlTituloCard_('O gasto') + htmlTabelaValores_(linhas)) + '</td></tr>\n' +
+        '<tr><td>' + htmlResumoMorador_(m.nome, snap) + '</td></tr>\n' +
+        '<tr><td>' + htmlUltimosColetivos_(snap, it.linha) + '</td></tr>\n' +
+        htmlEmailCorpoFecha() + htmlRodapeGastos_() + htmlEmailDocClose();
+    enviarEmail_({
+      to: m.email,
+      subject: (opcoes.para ? '[TESTE] ' : '') + (corrigido ? '✏️ Gasto corrigido: ' : '🛒 ') + (it.oQue || 'Gasto da casa') + ' · ' + fmtDinheiro_(it.valor) +
+          ' · sua parte ' + fmtDinheiro_(parte),
+      htmlBody: html,
+    });
+    n++;
+  });
+  return n;
+}
+
+function enviarAvisoAcertos_(lista, snap, opcoes) {
+  var credor = moradorPorNome_(lista[0].paraQuem);
+  var nomeCred = credor ? nomeCurto_(credor.nome) : lista[0].paraQuem;
+  var motivo = String(lista[0].obs || '').replace(/\s*#\w+$/, '').trim();
+  var total = lista.reduce(function (acc, it) { return acc + it.valor; }, 0);
+  var n = 0;
+  var mandar = function (para, assunto, html) {
+    if (!para) return;
+    enviarEmail_({ to: opcoes.para || para, subject: (opcoes.para ? '[TESTE] ' : '') + assunto, htmlBody: html });
+    n++;
+  };
+  // Quem deve: um e-mail para cada.
+  lista.forEach(function (it) {
+    var dev = moradorPorNome_(it.quem);
+    if (!dev || (opcoes.para && n > 0)) return;
+    var deveAoCredor = (snap.acertosIndividuais || []).filter(function (a) {
+      return normNome_(a.quem) === normNome_(it.quem) && normNome_(a.paraQuem) === normNome_(it.paraQuem);
+    }).reduce(function (acc, a) { return acc + numDinheiro_(a.deveQuanto); }, 0);
+    var linhas = [
+      htmlLinhaValor_('Você deve', fmtDinheiro_(it.valor), true),
+      htmlLinhaValor_('Para', escHtml_(nomeCred)),
+    ];
+    if (motivo) linhas.push(htmlLinhaValor_('Referente a', escHtml_(motivo)));
+    if (lista.length > 1) linhas.push(htmlLinhaValor_('Dividido entre', lista.map(function (x) { return escHtml_(nomeCurto_(x.quem)); }).join(', ')));
+    if (deveAoCredor > it.valor + 0.009) linhas.push(htmlLinhaValor_('Total que você deve a ' + escHtml_(nomeCred) + ' no mês', fmtDinheiro_(deveAoCredor)));
+    var titulo = it.corrigido ? 'Acerto corrigido' : 'Você tem um acerto novo';
+    var html =
+        htmlEmailDocOpen('Você deve ' + fmtDinheiro_(it.valor) + ' para ' + nomeCred + (motivo ? ' · ' + motivo : '')) +
+        htmlHeroGasto_('Acerto · ' + escHtml_(snap.mesLabel || snap.mesReferencia), fmtDinheiro_(it.valor), titulo,
+            'para ' + escHtml_(nomeCred) + (motivo ? ' · ' + escHtml_(motivo) : '') + (it.corrigido ? ' · antes ' + fmtDinheiro_(it.corrigido.valorAntes) : ''), it.corrigido ? '✏️' : '🤝') +
+        htmlEmailCorpoAbre() +
+        '<tr><td>' + htmlEmailCard_(htmlTituloCard_('O acerto') + htmlTabelaValores_(linhas)) + '</td></tr>\n' +
+        '<tr><td>' + htmlEmailLead('Pague direto para ' + escHtml_(nomeCred) + ' (Pix ou como combinarem). Depois de pagar, toque em Quitar no app (Finanças → Acertos).') + '</td></tr>\n' +
+        '<tr><td>' + htmlResumoMorador_(dev.nome, snap) + '</td></tr>\n' +
+        htmlEmailCorpoFecha() + htmlRodapeGastos_() + htmlEmailDocClose();
+    mandar(dev.email, (it.corrigido ? '✏️ Acerto corrigido: ' : '🤝 ') + 'você deve ' + fmtDinheiro_(it.valor) + ' para ' + nomeCred + (motivo ? ' · ' + motivo : ''), html);
+  });
+  // Quem recebe: um e-mail só, com todos.
+  if (credor && !(opcoes.para && n > 0)) {
+    var linhasC = lista.map(function (it) { return htmlLinhaValor_(escHtml_(nomeCurto_(it.quem)), fmtDinheiro_(it.valor)); });
+    if (lista.length > 1) linhasC.push(htmlLinhaValor_('Total a receber', fmtDinheiro_(total), true));
+    var quem = lista.map(function (x) { return nomeCurto_(x.quem); });
+    var quemTxt = quem.length > 1 ? quem.slice(0, -1).join(', ') + ' e ' + quem[quem.length - 1] : quem[0];
+    var htmlC =
+        htmlEmailDocOpen(quemTxt + (quem.length > 1 ? ' te devem ' : ' te deve ') + fmtDinheiro_(total) + (motivo ? ' · ' + motivo : '')) +
+        htmlHeroGasto_('Acerto · ' + escHtml_(snap.mesLabel || snap.mesReferencia), fmtDinheiro_(total),
+            escHtml_(quemTxt) + (quem.length > 1 ? ' te devem' : ' te deve'), motivo ? escHtml_(motivo) : 'acerto lançado na planilha', '💸') +
+        htmlEmailCorpoAbre() +
+        '<tr><td>' + htmlEmailCard_(htmlTituloCard_('Quem te deve') + htmlTabelaValores_(linhasC)) + '</td></tr>\n' +
+        '<tr><td>' + htmlResumoMorador_(credor.nome, snap) + '</td></tr>\n' +
+        htmlEmailCorpoFecha() + htmlRodapeGastos_() + htmlEmailDocClose();
+    mandar(credor.email, '💸 ' + quemTxt + (quem.length > 1 ? ' te devem ' : ' te deve ') + fmtDinheiro_(total) + (motivo ? ' · ' + motivo : ''), htmlC);
+  }
+  return n;
+}
+
+/* ---------- Botões do menu ---------- */
+
+function verificarNovosGastosManual() {
+  alertaSeguro_('Avisos de gastos\n\n' + verificarNovosGastos_({ forcar: true }));
+}
+
+function testeAvisoGasto() {
+  var eu = Session.getActiveUser().getEmail() || (moradorPorNome_('GUILHERME') || {}).email;
+  var snap = lerFinancasDoApp_();
+  if (!snap) return alertaSeguro_('O servidor do app não respondeu. Tente de novo em 1 minuto.');
+  var itens = itensDoMes_(snap);
+  var ultimoC = itens.filter(function (x) { return x.tipo === 'coletivo'; }).pop();
+  var ultimoA = itens.filter(function (x) { return x.tipo === 'acerto'; }).pop();
+  var n = 0;
+  if (ultimoC) n += enviarAvisoColetivo_(ultimoC, snap, { para: eu });
+  if (ultimoA) n += enviarAvisoAcertos_([ultimoA], snap, { para: eu });
+  alertaSeguro_(n ? 'Mandei ' + n + ' e-mail(s) de teste para ' + eu + ' (último gasto da casa e último acerto do mês).' : 'Não achei gastos neste mês para usar no teste.');
+}
+
+function ligarAvisosGastos() {
+  PropertiesService.getScriptProperties().setProperty(CHAVE_AVISOS_GASTOS, 'sim');
+  if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'marcarEdicaoFinancas_'; })) {
+    ScriptApp.newTrigger('marcarEdicaoFinancas_').forSpreadsheet(SpreadsheetApp.getActiveSpreadsheet()).onEdit().create();
+  }
+  var r = verificarNovosGastos_({ forcar: true });
+  var tickLigado = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'tickAvaliacaoTocah'; });
+  alertaSeguro_('✅ Avisos de gastos ligados.\n\n' + r + (tickLigado ? '' : '\n\n⚠️ A conferência de 10 em 10 min está desligada. Clique em Bot Tarefas → Ligar tudo automático.'));
+}
+
+function desligarAvisosGastos() {
+  PropertiesService.getScriptProperties().setProperty(CHAVE_AVISOS_GASTOS, 'nao');
+  alertaSeguro_('Avisos de gastos desligados.');
 }
