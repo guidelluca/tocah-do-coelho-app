@@ -199,7 +199,7 @@ function buildQuery(action, params = {}) {
 }
 
 /** GET com cache offline: se a rede falhar, devolve a última resposta salva e marca o app como offline. */
-async function getAction(action, params, { cache = true, timeoutMs = 20000 } = {}) {
+export async function getAction(action, params, { cache = true, timeoutMs = 20000 } = {}) {
   const query = buildQuery(action, params);
   try {
     const data = await requestWithFallback(`?${query}`, { method: 'GET' }, { timeoutMs, retries: 1 });
@@ -226,7 +226,7 @@ async function getAction(action, params, { cache = true, timeoutMs = 20000 } = {
  * POST com requestId: o backend nunca grava duas vezes o mesmo pedido,
  * então é seguro tentar de novo quando o Render está "acordando" (plano grátis).
  */
-async function postAction(action, body = {}, { timeoutMs = 30000 } = {}) {
+export async function postAction(action, body = {}, { timeoutMs = 30000 } = {}) {
   const payload = JSON.stringify({ action, requestId: makeRequestId(), ...body });
   try {
     return await requestWithFallback('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload }, { timeoutMs, retries: 2 });
@@ -271,8 +271,8 @@ export const updateFinanceEntry = ({ entryType, rowIndex, payload, expected, exp
   postAction('updateFinanceEntry', { entryType, rowIndex, payload, expected, expectedSheet });
 export const deleteFinanceEntry = ({ entryType, rowIndex, expected, expectedSheet, cascade = false }) =>
   postAction('deleteFinanceEntry', { entryType, rowIndex, expected, expectedSheet, cascade });
-export const toggleContaStatus = ({ rowIndex, status, expected, expectedSheet }) =>
-  postAction('toggleContaStatus', { rowIndex, status: status ? 'TRUE' : 'FALSE', expected, expectedSheet });
+export const toggleContaStatus = ({ rowIndex, status, expected, expectedSheet, usuario }) =>
+  postAction('toggleContaStatus', { rowIndex, status: status ? 'TRUE' : 'FALSE', expected, expectedSheet, usuario });
 export const addCollectiveExpense = (data) => postAction('addCollectiveExpense', data);
 /** Gasto da casa (dividido igualmente entre todos): só uma linha em Gastos coletivos (J..M), sem acertos. */
 export const addHouseExpense = ({ payer, oQue, valor, obs = '' }) =>

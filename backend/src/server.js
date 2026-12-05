@@ -10,6 +10,7 @@ const { weekKey, spDateBr, spDateKey, spWeekDays, getSaoPauloYearMonth, tsToDate
 const fin = require('./lib/finance');
 const feedLib = require('./lib/feed');
 const ciclo = require('./lib/ciclo');
+const { createNotificacoes } = require('./notificacoes');
 
 dotenv.config();
 
@@ -503,11 +504,11 @@ function linkedSettlements(rows, refId) {
   return out;
 }
 
-async function readConfig() {
+async function readConfig({ fresh = false } = {}) {
   const titles = await getSpreadsheetTitles();
   const map = Object.fromEntries(DEFAULT_CONFIG);
   if (!titles.includes(CONFIG_SHEET)) return map;
-  const rows = await readRangeOrEmpty(`${CONFIG_SHEET}!A:B`);
+  const rows = await readRangeOrEmpty(`${CONFIG_SHEET}!A:B`, { fresh });
   rows.forEach((r, i) => {
     if (i === 0 && norm(r[0]) === 'CHAVE') return;
     const key = getCell(r, 0);
@@ -848,6 +849,32 @@ async function diagnostico(ctx) {
 let processing = null;
 
 /** Abre/fecha avaliações, grava desempenho, lança multas e cria avisos de e-mail. Idempotente. */
+/** Avisos da avaliação semanal no celular (os e-mails continuam saindo pelo Apps Script). */
+async function notificarEventosAvaliacao(events) {
+  for (const e of events) {
+    const p = e.payload || {};
+    if (e.tipo === 'avaliacao_aberta') {
+      await push.notificar({ para: 'todos', categoria: 'avaliacao', titulo: '⭐ Avaliação das tarefas aberta', corpo: `Dê nota para as tarefas da semana ${p.periodo || ''}`.trim(), abrir: 'Tarefas', tag: `aval-${e.ciclo}`, chave: `aval:aberta:${e.ciclo}` });
+    } else if (e.tipo === 'lembrete_avaliacao') {
+      for (const x of p.pendentes || []) {
+        await push.notificar({ para: x.nome, categoria: 'avaliacao', titulo: `⭐ Faltam ${x.faltam} nota(s) suas`, corpo: 'A avaliação fecha em breve.', abrir: 'Tarefas', tag: `aval-${e.ciclo}`, chave: `aval:lembrete:${e.ciclo}:${x.nome}` });
+      }
+    } else if (e.tipo === 'avaliacao_encerrada') {
+      await push.notificar({ para: 'todos', categoria: 'avaliacao', titulo: '🏁 Resultado da semana saiu', corpo: `Semana ${p.periodo || ''}: veja em Tarefas → Desempenho.`, abrir: 'Tarefas', tag: `aval-${e.ciclo}`, chave: `aval:fim:${e.ciclo}` });
+      for (const r of (p.resultados || []).filter((x) => x.multa > 0)) {
+        await push.notificar({ para: r.nome, categoria: 'avaliacao', titulo: `💸 Multa de ${brl(r.multa)} na caixinha`, corpo: r.motivo || 'Tarefa da semana', abrir: 'Tarefas', tag: `multa-${e.ciclo}`, chave: `multa:${e.ciclo}:${r.nome}` });
+      }
+    } else if (e.tipo === 'multa_confirmada') {
+      for (const r of p.resultados || []) {
+        await push.notificar({ para: r.nome, categoria: 'avaliacao', titulo: `💸 Multa de ${brl(r.multa)} confirmada`, corpo: r.motivo || '', abrir: 'Tarefas', tag: `multa-${e.ciclo}` });
+      }
+    } else if (e.tipo === 'cobranca_manual') {
+      const nomes = (p.pendentes || []).map((x) => x.nome);
+      await push.notificar({ para: nomes, categoria: p.tipo === 'avaliacao' ? 'avaliacao' : 'tarefas', titulo: p.tipo === 'avaliacao' ? '📣 Falta dar suas notas' : '📣 Falta entregar sua tarefa', corpo: 'Cobrança da casa: resolve pelo app.', abrir: 'Tarefas', tag: `cobranca-${e.ciclo}` });
+    }
+  }
+}
+
 async function processarCiclos({ force = false } = {}) {
   if (!force && Date.now() - lastProcessAt < 60000) return { skipped: true };
   if (processing) return processing;
@@ -925,6 +952,7 @@ async function processarCiclos({ force = false } = {}) {
       await appendRows(`${AVISOS_SHEET}!A:F`, events.map((e) => [`${e.tipo}:${e.ciclo}`, e.tipo, e.ciclo, criadoEm, '', JSON.stringify(e.payload)]));
       ctx.avisos.push(...events.map((e) => ({ id: `${e.tipo}:${e.ciclo}`, tipo: e.tipo, ciclo: e.ciclo })));
       bump('avaliacao');
+      push.depois(() => notificarEventosAvaliacao(events));
     }
     lastProcessError = '';
     lastProcessOkAt = new Date().toISOString();
@@ -1155,9 +1183,18 @@ const getActions = {
   },
 
   /** Chamado pelo Apps Script de hora em hora (acorda o servidor e processa prazos). */
-  async tickAvaliacao() {
+  async tickAvaliacao({ ultimaEdicaoFin } = {}) {
     const res = await processarCiclos({ force: true });
+    // Conferência de 10 em 10 min (Apps Script): gastos digitados na planilha e lembretes da Nilde.
+    push.depois(async () => {
+      await push.verificarFinancas({ origem: 'tick', ultimaEdicao: Number(ultimaEdicaoFin) || 0 });
+      await push.lembretesNilde();
+    });
     return { ok: true, ...res };
+  },
+
+  async getPushStatus({ usuario, endpoint }) {
+    return push.status({ usuario, endpoint });
   },
 
   async getTaskRatings({ strict, actor, history }) {
@@ -1357,6 +1394,7 @@ const postActions = {
     }
     if (extras.length) await appendRows(`${TASK_FEED_SHEET}!A:H`, extras);
     bump('feed', 'avaliacao');
+    push.depois(() => push.notificar({ para: 'todos', exceto: [usuario], categoria: 'tarefas', titulo: `📸 ${push.nome(usuario)} entregou a tarefa`, corpo: `${tarefa}${atraso ? ` · ${atraso} dia(s) de atraso` : ' · no prazo'}`, abrir: 'Tarefas', tag: `entrega-${usuario}` }));
     lastProcessAt = 0;
     setTimeout(() => processarCiclos().catch(() => {}), 50);
     return { ok: true, message: 'Tarefa entregue.', ts, ciclo: key, atrasoDias: atraso, fotos: fotos.length };
@@ -1431,6 +1469,7 @@ const postActions = {
       if (dIdx >= 0) await writeCells(DESEMPENHO_SHEET, [{ row: dIdx + 1, col: 9, value: String(valor) }, { row: dIdx + 1, col: 10, value: motivoRegra }]);
       await ensureSheetExists(AVISOS_SHEET, AVISOS_HEADER);
       await appendRow(`${AVISOS_SHEET}!A:F`, [`multa_confirmada:${key}:${nome}`, 'multa_confirmada', key, new Date().toISOString(), '', JSON.stringify({ periodo: ciclo.cycleInfo(key).periodo, resultados: [{ nome, multa: valor, motivo: motivoRegra }] })]);
+      push.depois(() => notificarEventosAvaliacao([{ tipo: 'multa_confirmada', ciclo: key, payload: { resultados: [{ nome, multa: valor, motivo: motivoRegra }] } }]));
       bump('caixinha');
     } else if (dIdx >= 0) {
       await writeCells(DESEMPENHO_SHEET, [{ row: dIdx + 1, col: 10, value: `multa descartada pelo admin${obs ? `: ${obs}` : ''}` }]);
@@ -1629,11 +1668,53 @@ const postActions = {
     await ensureSheetExists(AVISOS_SHEET, AVISOS_HEADER);
     const id = `cobranca_manual:${key}:${Date.now()}`;
     await appendRow(`${AVISOS_SHEET}!A:F`, [id, 'cobranca_manual', key, new Date().toISOString(), '', JSON.stringify({ tipo, periodo: st.periodo, fechamento: st.fechamento, pendentes })]);
+    push.depois(() => notificarEventosAvaliacao([{ tipo: 'cobranca_manual', ciclo: key, payload: { tipo, pendentes } }]));
     await adminLog('cobrar', `${tipo} · ${key} · ${pendentes.map((p) => p.nome).join(', ')}`);
     return { ok: true, enviados: pendentes.length, pendentes: pendentes.map((p) => p.nome), message: `Cobrança agendada para ${pendentes.length} pessoa(s) — sai em até 1 hora.` };
   },
 
   /** O Apps Script marca os avisos que já mandou por e-mail. */
+  /* ---------- Notificações no celular ---------- */
+  async pushInscrever(body) {
+    const ctx = await avaliacaoContext();
+    const nome = feedLib.canonicalResident(body.usuario);
+    requireMorador(ctx, nome, body.moradorToken);
+    const r = await push.inscrever({ usuario: nome, subscription: body.subscription, prefs: body.prefs, aparelho: body.aparelho });
+    return { ...r, message: 'Notificações ativadas neste celular.' };
+  },
+
+  async pushPreferencias(body) {
+    return { ...(await push.preferencias({ endpoint: body.endpoint, prefs: body.prefs })), message: 'Preferências salvas.' };
+  },
+
+  async pushCancelar(body) {
+    await push.cancelar({ endpoint: body.endpoint });
+    return { ok: true, message: 'Notificações desligadas neste celular.' };
+  },
+
+  async pushTeste(body) {
+    return push.teste({ endpoint: body.endpoint });
+  },
+
+  /** Usado pelo Apps Script (máquina de lavar, cobranças, escala). Protegido pelo segredo da aba Config. */
+  async pushEnviar(body) {
+    // O segredo é criado pelo Apps Script na aba Config (chave segredoScript). Confere de novo sem cache se não bater.
+    let segredo = await push.segredoScript();
+    if (!segredo || !safeEqual(String(body.segredo || ''), segredo)) segredo = await push.segredoScript({ fresh: true });
+    if (!segredo || !safeEqual(String(body.segredo || ''), segredo)) throw httpError(403, 'Segredo inválido.');
+    const r = await push.notificar({
+      para: body.para || 'todos',
+      exceto: body.exceto || [],
+      categoria: String(body.categoria || 'tarefas'),
+      titulo: String(body.titulo || '').slice(0, 120),
+      corpo: String(body.corpo || '').slice(0, 300),
+      abrir: String(body.abrir || ''),
+      tag: String(body.tag || ''),
+      chave: body.chave ? `script:${body.chave}` : '',
+    });
+    return { ok: true, enviados: r.enviados || 0 };
+  },
+
   async marcarAvisoEnviado(body) {
     const id = String(body.id || '').trim();
     if (!id) throw httpError(400, 'id obrigatório.');
@@ -1818,6 +1899,20 @@ const postActions = {
     const next = normalizedStatus === 'TRUE' ? 'TRUE' : 'FALSE';
     await writeCells(activeSheet, [{ row, col: block.fields.status, value: next }]);
     bump('finance');
+    if (next === 'TRUE') {
+      const linhaConta = rows[row - 1] || [];
+      const nomeConta = getCell(linhaConta, block.fields.conta) || expected?.conta || 'Conta';
+      const valorConta = getCell(linhaConta, block.fields.valor);
+      push.depois(() => push.notificar({
+        para: 'todos',
+        exceto: body.usuario ? [body.usuario] : [],
+        categoria: 'gastos',
+        titulo: `💡 ${nomeConta} paga`,
+        corpo: [valorConta ? brl(toNumberLike(valorConta)) : '', body.usuario ? `marcada por ${push.nome(body.usuario)}` : ''].filter(Boolean).join(' · '),
+        abrir: 'Financas',
+        tag: `conta-${row}`,
+      }));
+    }
     return { ok: true, message: `Conta marcada como ${next === 'TRUE' ? 'paga' : 'pendente'}.`, status: next };
   },
 
@@ -1942,6 +2037,23 @@ const postActions = {
     const clear = Object.fromEntries(Object.keys(block.fields).map((f) => [f, '']));
     await writeCells(activeSheet, blockFieldUpdates(block, row, clear));
     bump('finance');
+    const devedor = getCell(r, block.fields.quem);
+    const credorQ = getCell(r, block.fields.paraQuem);
+    const valorQ = brl(toNumberLike(getCell(r, block.fields.deveQuanto)));
+    const motivoQ = String(getCell(r, block.fields.obs) || '').split(' | ')[0].replace(/\s*#\w+$/, '').trim();
+    push.depois(async () => {
+      // A linha some da planilha: atualiza o "já visto" antes, para não confundir com correção.
+      await push.verificarFinancas({ origem: 'app', autor: usuario });
+      await push.notificar({
+        para: [devedor, credorQ],
+        exceto: usuario ? [usuario] : [],
+        categoria: 'gastos',
+        titulo: `✅ Acerto quitado: ${valorQ}`,
+        corpo: `${push.nome(devedor)} → ${push.nome(credorQ)}${motivoQ ? ' · ' + motivoQ : ''}${usuario ? ' · marcado por ' + push.nome(usuario) : ''}`,
+        abrir: 'Financas',
+        tag: `quitado-${row}`,
+      });
+    });
     return { ok: true, message: 'Acerto quitado e guardado no histórico.' };
   },
 
@@ -1989,6 +2101,12 @@ const postActions = {
       savedPhoto,
     ]);
     bump('feed');
+    const trecho = (normalizedContent || '📷 foto').slice(0, 120);
+    push.depois(() =>
+      isReply
+        ? push.notificar({ para: parentActor, exceto: [normalizedActor], categoria: 'feed', titulo: `💬 ${push.nome(normalizedActor)} respondeu você`, corpo: trecho, abrir: 'Feed', tag: `feed-${parentTs}` })
+        : push.notificar({ para: 'todos', exceto: [normalizedActor], categoria: 'feed', titulo: `📣 ${push.nome(normalizedActor)} postou no feed`, corpo: trecho, abrir: 'Feed', tag: 'feed-post' })
+    );
     return { ok: true, message: 'Comentário publicado.', ts };
   },
 
@@ -2011,6 +2129,7 @@ const postActions = {
     const content = text ? `Nilde • ${slot.label} • ${text}` : `Nilde • ${slot.label} • alimentação registrada${savedPhoto ? ' com foto' : ''}`;
     await appendRow(`${TASK_FEED_SHEET}!A:H`, [weekKey(), ts, 'comment', who, 'NILDE', slot.label, content, savedPhoto]);
     bump('feed');
+    push.depois(() => push.notificar({ para: 'todos', exceto: [who], categoria: 'feed', titulo: `🐰 ${push.nome(who)} deu ${slot.food.toLowerCase()} pra Nilde`, corpo: `${slot.short}${text ? ' · ' + text : ''}`, abrir: 'Nilde', tag: `nilde-${slot.id}` }));
     return { ok: true, message: 'Check da Nilde registrado.', ts, slotId: slot.id, by: who };
   },
 
@@ -2036,6 +2155,14 @@ const postActions = {
       await appendRow(`${LIKES_SHEET}!A:D`, [postTs, who, new Date().toISOString(), 'TRUE']);
     }
     bump('likes');
+    if (liked) {
+      push.depois(async () => {
+        const post = (await readFeed()).find((it) => it.ts === postTs);
+        if (post && feedLib.canonicalResident(post.actor) && feedLib.canonicalResident(post.actor) !== who) {
+          await push.notificar({ para: post.actor, categoria: 'feed', titulo: `❤️ ${push.nome(who)} curtiu seu post`, corpo: String(post.content || '').slice(0, 100), abrir: 'Feed', tag: `like-${postTs}`, chave: `like:${postTs}:${who}` });
+        }
+      });
+    }
     const { byTs } = await readLikes();
     return { ok: true, liked, likes: byTs[postTs] || [] };
   },
@@ -2169,12 +2296,37 @@ function cleanupRequests() {
   for (const [key, entry] of recentRequests) if (entry.at + REQUEST_TTL_MS < now) recentRequests.delete(key);
 }
 
+const push = createNotificacoes({
+  readRangeOrEmpty,
+  appendRow,
+  writeCells,
+  ensureSheetExists,
+  readConfig,
+  setConfigValues,
+  readActiveFinanceSheetRows,
+  readFeed,
+  fin,
+  feedLib,
+  norm,
+  getCell,
+  toNumberLike,
+  brl,
+});
+
+const ACOES_FINANCAS = new Set(['addFinanceEntry', 'addCollectiveExpense', 'addHouseExpense', 'addSettlements', 'addCaixinhaEntry', 'updateFinanceEntry', 'updateCollectiveExpense']);
+
 async function runPost(body) {
   const action = String(body?.action || '');
   const handler = postActions[action];
   if (!action) throw httpError(400, 'action obrigatória');
   if (!handler) throw httpError(400, `action POST não suportada: ${action}`);
-  return withWriteLock(() => handler(body || {}));
+  const result = await withWriteLock(() => handler(body || {}));
+  if (ACOES_FINANCAS.has(action) && !result?.deduplicated) {
+    // Notificação no celular para os envolvidos (na hora, sem segurar a resposta do app).
+    const autor = body.autor || body.usuario || body.payer || '';
+    push.depois(() => push.verificarFinancas({ origem: 'app', autor }));
+  }
+  return result;
 }
 
 /* ======================================================================

@@ -4,7 +4,8 @@ import { useNotifications } from '../context/NotificationContext';
 import { useTheme } from '../theme/ThemeContext';
 import { formatRelativeTime } from '../utils/date';
 import { displayName } from '../utils/text';
-import { AppText, Avatar, BottomSheet, EmptyState, ListRow } from './ui';
+import { AppText, Avatar, BottomSheet, EmptyState, Icon, ListRow } from './ui';
+import { usePushSituacao } from './PushSheet';
 
 function describe(item) {
   if (item.type === 'check') return `concluiu ${item.tarefa ? `“${item.tarefa}”` : 'a tarefa da semana'}`;
@@ -13,12 +14,29 @@ function describe(item) {
   return `postou: “${String(item.content || '').slice(0, 80)}”`;
 }
 
-export function NotificationsSheet({ visible, onClose }) {
+const SITUACAO_TXT = { ativo: 'Ativadas neste celular', pode_ativar: 'Toque para ativar', ios_instalar: 'iPhone: instale na Tela de Início', bloqueado: 'Bloqueadas no celular', sem_suporte: 'Este navegador não recebe', carregando: '' };
+
+export function NotificationsSheet({ visible, onClose, onOpenPush }) {
   const { notificationItems } = useNotifications();
   const { colors, spacing } = useTheme();
   const navigation = useNavigation();
+  const [situacao] = usePushSituacao();
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Notificações" subtitle="O que rolou na casa nesta semana">
+      {!!onOpenPush && (
+        <ListRow
+          onPress={onOpenPush}
+          chevron
+          left={
+            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: situacao === 'ativo' ? colors.successSoft : colors.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name={situacao === 'ativo' ? 'bell-check-outline' : 'bell-ring-outline'} size={20} color={situacao === 'ativo' ? 'onSuccessSoft' : 'onPrimarySoft'} />
+            </View>
+          }
+          title={<AppText variant="bodyStrong">Notificações no celular</AppText>}
+          subtitle={SITUACAO_TXT[situacao] || ''}
+          style={{ paddingVertical: spacing.sm, marginBottom: spacing.sm, borderBottomWidth: 1, borderColor: colors.border }}
+        />
+      )}
       {!notificationItems.length && <EmptyState icon="bell-sleep-outline" title="Tudo calmo por aqui" message="Quando alguém postar, concluir tarefa ou cuidar da Nilde, aparece aqui." compact />}
       {notificationItems.map((item) => (
         <ListRow

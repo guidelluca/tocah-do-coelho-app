@@ -1,7 +1,10 @@
 import 'react-native-gesture-handler';
 import { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import { DarkTheme, DefaultTheme, NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
+import { PushBridge } from './src/components/PushBridge';
+
+const navigationRef = createNavigationContainerRef();
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
@@ -61,6 +64,7 @@ function Root() {
   if (!ready) return <View style={[styles.fill, { backgroundColor: colors.bg }]} />;
   return (
     <NavigationContainer
+      ref={navigationRef}
       theme={navigationTheme}
       documentTitle={{ formatter: (options) => (options?.title ? `${options.title} · Tocah` : 'Tocah') }}
     >
@@ -73,6 +77,7 @@ function Root() {
       <FirstRunGate />
       <ConfigBootstrap />
       <UpdateBanner />
+      <PushBridge navigationRef={navigationRef} />
     </NavigationContainer>
   );
 }

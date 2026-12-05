@@ -1864,7 +1864,8 @@ function tickAvaliacaoTocah() {
   var erroTick = '';
   try {
     // Também mantém o servidor acordado de dia (o Render grátis dorme após 15 min sem uso).
-    UrlFetchApp.fetch(BACKEND_URL + '?action=tickAvaliacao', { muteHttpExceptions: true, followRedirects: true });
+    var ultimaEd = PropertiesService.getScriptProperties().getProperty('ultimaEdicaoFinancas') || '';
+    UrlFetchApp.fetch(BACKEND_URL + '?action=tickAvaliacao&ultimaEdicaoFin=' + ultimaEd, { muteHttpExceptions: true, followRedirects: true });
   } catch (e) {
     erroTick = 'servidor não respondeu (deve estar acordando)';
   }
@@ -2281,8 +2282,60 @@ function enviarEmail_(opts) {
     salvarStatusApps_({ erro: 'cota diária de e-mail do Google acabou' });
     return false;
   }
-  MailApp.sendEmail(opts);
+  var push = opts.push;
+  var mail = {};
+  Object.keys(opts).forEach(function (k) { if (k !== 'push') mail[k] = opts[k]; });
+  MailApp.sendEmail(mail);
+  // Todo e-mail das tarefas também vira notificação no celular de quem recebeu (quem ativou no app).
+  if (push !== false) {
+    try {
+      notificarCelular_(opts.to, opts.subject, push || {});
+    } catch (e) {}
+  }
   return true;
+}
+
+/* ---------- Notificações no celular (pelo servidor do app) ---------- */
+
+/** Segredo compartilhado com o servidor (aba Config, chave segredoScript). Cria na primeira vez. */
+function segredoPush_() {
+  var s = configValor_('segredoScript', '');
+  if (s) return s;
+  s = Utilities.base64EncodeWebSafe(Utilities.getUuid() + Utilities.getUuid()).replace(/=+$/, '').slice(0, 40);
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var aba = ss.getSheetByName('Config') || ss.insertSheet('Config');
+  if (aba.getLastRow() === 0) aba.appendRow(['chave', 'valor']);
+  aba.appendRow(['segredoScript', s]);
+  return s;
+}
+
+/** Manda uma notificação para os moradores (nomes ou 'todos'). Quem não ativou no app simplesmente não recebe. */
+function pushApp_(para, categoria, titulo, corpo, abrir, chave) {
+  try {
+    var r = UrlFetchApp.fetch(BACKEND_URL, {
+      method: 'post',
+      contentType: 'application/json',
+      muteHttpExceptions: true,
+      followRedirects: true,
+      payload: JSON.stringify({ action: 'pushEnviar', segredo: segredoPush_(), para: para, categoria: categoria, titulo: titulo, corpo: corpo || '', abrir: abrir || '', chave: chave || '' }),
+    });
+    return r.getResponseCode() === 200;
+  } catch (e) {
+    return false;
+  }
+}
+
+function notificarCelular_(to, assunto, push) {
+  var emails = String(to || '').split(',').map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean);
+  var moradores = getListaMoradores(true);
+  var nomes = moradores.filter(function (m) { return emails.indexOf(String(m.email).toLowerCase()) >= 0; }).map(function (m) { return m.nome; });
+  if (!nomes.length) return;
+  var titulo = push.titulo || String(assunto || '').replace(/\s*·\s*Tocah\s*🐰?\s*$/i, '').replace(/^\[TESTE\]\s*/, '');
+  var a = String(assunto || '').toLowerCase();
+  var categoria = push.categoria || (/m[aá]quina|roupa|panos/.test(a) ? 'maquina' : /avalia|nota|multa/.test(a) ? 'avaliacao' : 'tarefas');
+  var corpo = push.corpo || (categoria === 'maquina' ? 'Toque para ver a escala da máquina.' : 'Toque para ver no app.');
+  var abrir = push.abrir || (categoria === 'maquina' ? 'Inicio' : 'Tarefas');
+  pushApp_(nomes.length === moradores.length ? 'todos' : nomes, categoria, titulo, corpo, abrir, push.chave || '');
 }
 
 /** Status para o Diagnóstico da Administração (aba Config, chave statusAppsScript). */
@@ -2899,6 +2952,12 @@ function enviarLembreteMaquina_(opcoes) {
     to: opcoes.para || q.morador.email,
     subject: (opcoes.para ? '[TESTE] ' : '') + (q.panos ? '🧽 Hoje é dia de lavar os panos da casa' : '🧺 Hoje é seu dia de lavar roupa') + ' · Tocah',
     htmlBody: montarHtmlMaquina_(q),
+    push: {
+      categoria: 'maquina',
+      titulo: q.panos ? '🧽 Hoje é dia dos panos da casa' : '🧺 Hoje a máquina é sua',
+      corpo: q.panos ? 'Você está com Lavanderia e Panos: panos de prato, de chão e toalhas da cozinha.' : 'Seu dia de lavar roupa. Recolha tudo até amanhã cedo pra liberar pro próximo.',
+      abrir: 'Inicio',
+    },
   });
   if (!opcoes.para) {
     props.setProperty(chave, String(Date.now()));
@@ -3196,6 +3255,8 @@ function enviarAvisoColetivo_(it, snap, opcoes) {
       subject: (opcoes.para ? '[TESTE] ' : '') + (corrigido ? '✏️ Gasto corrigido: ' : '🛒 ') + (it.oQue || 'Gasto da casa') + ' · ' + fmtDinheiro_(it.valor) +
           ' · sua parte ' + fmtDinheiro_(parte),
       htmlBody: html,
+      push: false, // a notificação de gasto sai do servidor do app, na hora
+
     });
     n++;
   });
@@ -3210,7 +3271,7 @@ function enviarAvisoAcertos_(lista, snap, opcoes) {
   var n = 0;
   var mandar = function (para, assunto, html) {
     if (!para) return;
-    enviarEmail_({ to: opcoes.para || para, subject: (opcoes.para ? '[TESTE] ' : '') + assunto, htmlBody: html });
+    enviarEmail_({ to: opcoes.para || para, subject: (opcoes.para ? '[TESTE] ' : '') + assunto, htmlBody: html, push: false });
     n++;
   };
   // Quem deve: um e-mail para cada.

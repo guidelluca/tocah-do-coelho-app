@@ -6,6 +6,7 @@ import { RentDetailSheet } from '../components/RentDetailSheet';
 import { CaixinhaSheet } from '../components/CaixinhaSheet';
 import { MyTaskCard } from '../components/MyTaskCard';
 import { MaquinaCard } from '../components/MaquinaCard';
+import { PushConviteCard, PushSheet } from '../components/PushSheet';
 import { AvaliacaoBanner } from '../components/tasks';
 import { RemoteImage, HOUSE_SOURCES } from '../components/RemoteImage';
 import { AppText, Avatar, BottomSheet, Card, Divider, Icon, IconButton, ListRow, MoneyText, PressableScale, SectionHeader, SkeletonCard, StatusPill } from '../components/ui';
@@ -45,6 +46,8 @@ export function HomeScreen() {
   const nilde = useNilde();
   const [rentRow, setRentRow] = useState(null);
   const [caixinhaOpen, setCaixinhaOpen] = useState(false);
+  const [pushOpen, setPushOpen] = useState(false);
+  const [pushVersao, setPushVersao] = useState(0);
   const [rulesOpen, setRulesOpen] = useState(false);
 
   const fin = finance.data || {};
@@ -106,6 +109,7 @@ export function HomeScreen() {
 
       {/* SUA TAREFA */}
       <AvaliacaoBanner onPress={() => navigation.navigate('Tarefas', { tab: 'avaliar', at: Date.now() })} />
+      <PushConviteCard key={pushVersao} onOpen={() => setPushOpen(true)} />
       <MyTaskCard />
       <MaquinaCard compact onPress={() => navigation.navigate('Tarefas', { tab: 'semana', at: Date.now() })} />
 
@@ -181,6 +185,7 @@ export function HomeScreen() {
       </Card>
 
       <RentDetailSheet residentRow={rentRow} sheetTitle={sheet} onClose={() => setRentRow(null)} />
+      <PushSheet visible={pushOpen} onClose={() => { setPushOpen(false); setPushVersao((v) => v + 1); }} onChange={() => setPushVersao((v) => v + 1)} />
       <CaixinhaSheet visible={caixinhaOpen} onClose={() => setCaixinhaOpen(false)} saldo={caixinha.data?.saldo} />
       <BottomSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} title="Regras da casa">
         <AppText variant="body" style={{ marginBottom: spacing.md }}>{cfg.regrasDaCasa || 'Sem regras cadastradas.'}</AppText>

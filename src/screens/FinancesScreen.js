@@ -102,7 +102,7 @@ export function FinancesScreen() {
   const toggleConta = async (c) => {
     const next = String(c.status).toUpperCase() !== 'TRUE';
     mutateResource(`finance:${sheetView}`, (prev) => prev && { ...prev, contas: prev.contas.map((x) => (x.rowIndex === c.rowIndex ? { ...x, status: next ? 'TRUE' : 'FALSE' } : x)) });
-    await run(`conta-${c.rowIndex}`, () => toggleContaStatus({ rowIndex: c.rowIndex, status: next, expected: { conta: c.conta }, expectedSheet }), next ? `${c.conta}: paga ✓` : `${c.conta}: pendente`);
+    await run(`conta-${c.rowIndex}`, () => toggleContaStatus({ rowIndex: c.rowIndex, status: next, expected: { conta: c.conta }, expectedSheet, usuario: resident }), next ? `${c.conta}: paga ✓` : `${c.conta}: pendente`);
   };
 
   const removeItem = async (kind, item) => {

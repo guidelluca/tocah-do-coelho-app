@@ -9,6 +9,7 @@ import { displayName } from '../utils/text';
 import { AppText, Avatar, Icon, IconButton, PressableScale } from './ui';
 import { RemoteImage, LOGO_SOURCES } from './RemoteImage';
 import { NotificationsSheet } from './NotificationsSheet';
+import { PushSheet } from './PushSheet';
 import { ResidentSheet } from './ResidentSheet';
 
 const LOCAL_LOGO = require('../../assets/icon.png');
@@ -25,6 +26,7 @@ export function AppHeader({ subtitle = '' }) {
   const { notificationCount, markNotificationsAsSeen } = useNotifications();
   const [bellOpen, setBellOpen] = useState(false);
   const [meOpen, setMeOpen] = useState(false);
+  const [pushOpen, setPushOpen] = useState(false);
 
   return (
     <>
@@ -68,7 +70,15 @@ export function AppHeader({ subtitle = '' }) {
           />
         </View>
       </LinearGradient>
-      <NotificationsSheet visible={bellOpen} onClose={() => setBellOpen(false)} />
+      <NotificationsSheet
+        visible={bellOpen}
+        onClose={() => setBellOpen(false)}
+        onOpenPush={() => {
+          setBellOpen(false);
+          setTimeout(() => setPushOpen(true), 250);
+        }}
+      />
+      <PushSheet visible={pushOpen} onClose={() => setPushOpen(false)} />
       <ResidentSheet visible={meOpen} onClose={() => setMeOpen(false)} />
     </>
   );

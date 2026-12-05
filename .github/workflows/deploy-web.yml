@@ -39,6 +39,11 @@ jobs:
       - name: Copy static pages (descritivo das tarefas em /tarefas)
         run: cp -R static/. dist/
 
+      - name: Instalável na tela de início + notificações (manifest e metas do iPhone)
+        run: |
+          sed -i 's#</head>#<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Tocah"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"></head>#' dist/index.html
+          grep -q 'rel="manifest"' dist/index.html
+
       - name: Write version.json (aviso de versão nova no app)
         run: echo "{\"v\":\"${{ github.sha }}\"}" > dist/version.json
 
