@@ -18,6 +18,7 @@ import { useConfig } from './src/data/hooks';
 import { ensureConfig } from './src/services/api';
 import { FeedbackProvider } from './src/components/ui';
 import { FirstRunGate } from './src/components/FirstRunGate';
+import { PushGate } from './src/components/PushGate';
 import { AppNavigator } from './src/navigation/AppNavigator';
 
 /**
@@ -74,6 +75,7 @@ function Root() {
           <AppNavigator />
         </View>
       </View>
+      <PushGate />
       <FirstRunGate />
       <ConfigBootstrap />
       <UpdateBanner />

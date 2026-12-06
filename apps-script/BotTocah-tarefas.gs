@@ -677,7 +677,10 @@ function enviarNotificacoesDiarias() {
     return t.getHandlerFunction() === 'enviarEscalaAutomaticaSegunda';
   });
   if (ehSegunda && temSemanal) {
-    registrarLog('Lembretes diários', 'Pulado: segunda já tem o e-mail da escala.');
+    // O lixo é todo dia: na segunda quem está com ele recebe ao menos a notificação no celular.
+    var doLixo = atribuicoes.filter(function (a) { return ehLixo_(a.tarefa); }).map(function (a) { return a.morador.nome; });
+    if (doLixo.length) pushApp_(doLixo, 'tarefas', '🗑️ Lixo de hoje', 'Tirar o lixo hoje: orgânico na lixeira e recicláveis no portão lateral.', 'Tarefas', 'lixo-' + Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd'));
+    registrarLog('Lembretes diários', 'Pulado: segunda já tem o e-mail da escala.' + (doLixo.length ? ' Lixo no celular: ' + doLixo.join(', ') : ''));
     return;
   }
 
@@ -708,7 +711,7 @@ function enviarNotificacoesDiarias() {
     }
     var descExtra = banheiraoResp && a.morador.nome === banheiraoResp.nome ? htmlEmailExtraBanheirao(tarefaBanheirao) : '';
     var htmlBody = montarHtmlLembreteDiario(a.morador.nome, a.tarefa.area, a.tarefa.freq, a.tarefa.desc, descExtra, a.tarefa.prazo);
-    enviarEmail_({ to: a.morador.email, subject: 'Lembrete do dia · Tocah 🐰', htmlBody: htmlBody });
+    enviarEmail_({ to: a.morador.email, subject: 'Lembrete do dia · Tocah 🐰', htmlBody: htmlBody, push: pushDoLembrete_(a.tarefa) });
     enviados.push(a.morador.nome);
   });
   registrarLog('Lembretes diários', 'Enviados: ' + (enviados.join(', ') || '—') + (pulados.length ? ' · Já feitos no app: ' + pulados.join(', ') : ''));
@@ -1446,6 +1449,27 @@ function avaliacaoInicio_() {
     for (var i = 0; i < linhas.length; i++) if (String(linhas[i][0]).trim() === 'avaliacaoInicio') return String(linhas[i][1]).trim();
   } catch (e) {}
   return '2026-W46';
+}
+
+function ehLixo_(tarefa) {
+  return normNome_((tarefa && tarefa.area) || '').indexOf('LIXO') !== -1;
+}
+
+/** Texto da notificação no celular do lembrete diário: a tarefa da pessoa, com o lixo em destaque. */
+function pushDoLembrete_(tarefa) {
+  var area = String((tarefa && tarefa.area) || '').trim();
+  var r = resumoTarefa_(area);
+  var nome = area.charAt(0) + area.slice(1).toLowerCase();
+  if (ehLixo_(tarefa)) {
+    var outra = normNome_(area).replace(/\s*\+?\s*LIXO\s*/, '').trim();
+    return {
+      titulo: '🗑️ Lixo de hoje' + (outra ? ' · e ' + nome.replace(/\s*\+?\s*lixo\s*/i, '') + ' na semana' : ''),
+      corpo: 'Tirar o lixo hoje: orgânico na lixeira e recicláveis no portão lateral.',
+      abrir: 'Tarefas',
+      categoria: 'tarefas',
+    };
+  }
+  return { titulo: r.icone + ' Sua tarefa: ' + nome, corpo: r.resumo || 'Toque para ver no app.', abrir: 'Tarefas', categoria: 'tarefas' };
 }
 
 function tarefaDiaria_(tarefa) {
