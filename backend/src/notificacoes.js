@@ -721,10 +721,43 @@ function createNotificacoes(deps) {
     return { ok: true, enviado: ultimo.id };
   }
 
+  /**
+   * Lembretes só do admin (Guilherme): pagar o aluguel da casa à imobiliária, dias 14 e 15.
+   * Dá para trocar na aba Config, chave lembretesAdmin (JSON: [{"dia":14,"hora":10,"titulo":"…","corpo":"…"}]).
+   */
+  const LEMBRETES_ADMIN_PADRAO = [
+    { dia: 14, hora: 10, titulo: '🏦 Pagar o aluguel da casa', corpo: 'Lembrete do dia 14: pagar a Lanza Imóveis. Amanhã, dia 15, tem outro lembrete.' },
+    { dia: 14, hora: 19, titulo: '🏦 Já pagou o aluguel da casa?', corpo: 'Se ainda não, dá tempo hoje: Lanza Imóveis.' },
+    { dia: 15, hora: 9, titulo: '🏦 Hoje: pagar o aluguel da casa', corpo: 'Dia 15: pagar a Lanza Imóveis.' },
+    { dia: 15, hora: 17, titulo: '🏦 Último lembrete: aluguel da casa', corpo: 'Pagar a Lanza Imóveis hoje, dia 15.' },
+  ];
+  async function lembretesAdmin(now = new Date(), admin = 'GUILHERME') {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: 'numeric', hour: 'numeric', hourCycle: 'h23' })
+      .formatToParts(now).map((x) => [x.type, x.value]));
+    const cfg = await readConfig();
+    let lista = LEMBRETES_ADMIN_PADRAO;
+    try {
+      if (cfg.lembretesAdmin) lista = JSON.parse(cfg.lembretesAdmin);
+    } catch {}
+    const hoje = Number(p.day);
+    const hora = Number(p.hour);
+    const devidos = lista.map((l, i) => ({ ...l, id: `${l.dia}-${l.hora}-${i}` })).filter((l) => Number(l.dia) === hoje && Number(l.hora) <= hora);
+    if (!devidos.length) return { ok: true };
+    const mesKey = `${p.year}-${p.month}`;
+    const estado = await lerEstado();
+    const ultimo = devidos[devidos.length - 1];
+    // Só o mais recente que já passou da hora (se o servidor ficou fora, não manda tudo junto).
+    if (estado[`admin:${mesKey}:${ultimo.id}`]) return { ok: true };
+    for (const d of devidos) if (!estado[`admin:${mesKey}:${d.id}`]) await salvarEstado(estado, `admin:${mesKey}:${d.id}`, new Date().toISOString());
+    await notificar({ para: admin, categoria: 'aluguel', titulo: String(ultimo.titulo || 'Lembrete'), corpo: String(ultimo.corpo || ''), abrir: 'Financas', ttl: 6 * 3600 });
+    return { ok: true, enviado: ultimo.id };
+  }
+
   return {
     CATEGORIAS,
     nome: nomeCurto,
     lembretesAluguel,
+    lembretesAdmin,
     marcarAluguelPago,
     statusAluguel,
     vapid,

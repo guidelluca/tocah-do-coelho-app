@@ -28,6 +28,8 @@ const FORMATOS = {
     ['aluguel', '🏠 Amanhã é dia de pagar o aluguel', `${TOTAL} · Vence amanhã, dia 12. · ${PAGOU}`, 'Inicio'],
     ['aluguel', '🏠 Hoje é dia de pagar o aluguel', `${TOTAL} · Vence hoje, dia 12 (1/4). · ${PAGOU}`, 'Inicio'],
     ['aluguel', '🏠 Último lembrete: aluguel de dezembro vence hoje', `${TOTAL} · Vence hoje, dia 12 (4/4). · ${PAGOU}`, 'Inicio'],
+    ['aluguel', '🏦 Pagar o aluguel da casa', 'Lembrete do dia 14: pagar a Lanza Imóveis. Amanhã, dia 15, tem outro lembrete.', 'Financas'],
+    ['aluguel', '🏦 Último lembrete: aluguel da casa', 'Pagar a Lanza Imóveis hoje, dia 15.', 'Financas'],
   ],
   tarefas: [
     ['tarefas', '🍳 Sua tarefa: Cozinha', 'Pia, fogão, micro-ondas e filtro limpos, louça guardada, ralo todo dia e chão até domingo.', 'Tarefas'],

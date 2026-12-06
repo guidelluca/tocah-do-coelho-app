@@ -1203,6 +1203,7 @@ const getActions = {
       await push.verificarFinancas({ origem: 'tick', ultimaEdicao: Number(ultimaEdicaoFin) || 0 });
       await push.lembretesNilde();
       await push.lembretesAluguel();
+      await push.lembretesAdmin();
     });
     return { ok: true, ...res };
   },

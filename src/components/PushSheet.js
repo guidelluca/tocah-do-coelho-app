@@ -9,9 +9,9 @@ import { ativarPush, desativarPush, ehIOS, getPushStatus, salvarPreferenciasPush
 
 const ADMIN_PUSH = 'GUILHERME';
 const GRUPOS_TESTE = [
-  { id: 'todos', label: 'Todos os formatos', icon: 'bell-badge-outline', n: 31 },
+  { id: 'todos', label: 'Todos os formatos', icon: 'bell-badge-outline', n: 33 },
   { id: 'financas', label: 'Finanças', icon: 'cart-outline', n: 11 },
-  { id: 'aluguel', label: 'Aluguel', icon: 'home-outline', n: 7 },
+  { id: 'aluguel', label: 'Aluguel', icon: 'home-outline', n: 9 },
   { id: 'tarefas', label: 'Tarefas e lixo', icon: 'broom', n: 6 },
   { id: 'casa', label: 'Nilde e feed', icon: 'rabbit', n: 7 },
 ];
