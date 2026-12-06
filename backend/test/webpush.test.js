@@ -90,3 +90,18 @@ test('sendNotification: 410 marca a inscrição como apagada', async () => {
   assert.strictEqual(seen.headers['Content-Encoding'], 'aes128gcm');
   assert.match(seen.headers.Authorization, /^vapid t=/);
 });
+
+test('sendNotification tenta de novo quando a rede falha e reaproveita o token', async () => {
+  const keys = wp.gerarChavesVapid();
+  const ua = require('crypto').createECDH('prime256v1'); ua.generateKeys();
+  const sub = { endpoint: 'https://web.push.apple.com/xyz', keys: { p256dh: wp.b64u(ua.getPublicKey()), auth: wp.b64u(require('crypto').randomBytes(16)) } };
+  let n = 0; const auths = [];
+  const fetchImpl = async (_u, o) => { n += 1; auths.push(o.headers.Authorization); if (n === 1) throw new Error('fetch failed'); return { status: 201, text: async () => '' }; };
+  const r = await wp.sendNotification(sub, { title: 'x' }, { ...keys, subject: 'mailto:a@b.com' }, { fetchImpl });
+  assert.equal(r.ok, true);
+  assert.equal(n, 2);
+  assert.equal(auths[0], auths[1]);
+  let m = 0;
+  const r2 = await wp.sendNotification(sub, { title: 'x' }, { ...keys, subject: 'mailto:a@b.com' }, { fetchImpl: async () => { m += 1; return { status: 400, text: async () => 'bad' }; } });
+  assert.equal(r2.ok, false); assert.equal(m, 1); assert.equal(r2.error, 'bad');
+});

@@ -98,7 +98,7 @@ export function flushOutbox() {
       update(item.id, { status: 'enviando', tentativas: (item.tentativas || 0) + 1 });
       emit();
       try {
-        const result = await sendQueuedPost(item.action, item.body, item.id);
+        const result = await sendQueuedPost(item.action, item.autor ? { autor: item.autor, ...item.body } : item.body, item.id);
         items = items.filter((it) => it.id !== item.id);
         (item.resources || []).forEach((r) => touched.add(r));
         retryDelay = RETRY_MIN_MS;

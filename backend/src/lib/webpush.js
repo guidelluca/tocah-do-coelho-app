@@ -25,9 +25,27 @@ function privateKeyObject(publicKeyB64u, privateKeyB64u) {
   });
 }
 
-/** Cabeçalho Authorization VAPID para o endpoint. */
-function vapidAuthorization(endpoint, { publicKey, privateKey, subject }, nowSec = Math.floor(Date.now() / 1000)) {
+/**
+ * Cabeçalho Authorization VAPID para o endpoint. Reaproveita o mesmo token por ~50 min por serviço
+ * (Apple/Google): gerar um token novo a cada envio pode ser recusado pela Apple (limite de troca de token).
+ */
+const tokenCache = new Map();
+function vapidAuthorization(endpoint, vapid, nowSec) {
   const aud = new URL(endpoint).origin;
+  if (nowSec != null) return assinarVapid(aud, vapid, nowSec);
+  const agora = Math.floor(Date.now() / 1000);
+  const chave = `${aud}|${vapid.publicKey}|${vapid.subject || ''}`;
+  const c = tokenCache.get(chave);
+  if (c && c.ate > agora) return c.valor;
+  const valor = assinarVapid(aud, vapid, agora);
+  tokenCache.set(chave, { valor, ate: agora + 50 * 60 });
+  return valor;
+}
+function limparTokenVapid(endpoint) {
+  const aud = new URL(endpoint).origin;
+  for (const k of tokenCache.keys()) if (k.startsWith(`${aud}|`)) tokenCache.delete(k);
+}
+function assinarVapid(aud, { publicKey, privateKey, subject }, nowSec) {
   const header = b64u(JSON.stringify({ typ: 'JWT', alg: 'ES256' }));
   const payload = b64u(JSON.stringify({ aud, exp: nowSec + 12 * 3600, sub: subject || 'mailto:tocah@example.com' }));
   const data = `${header}.${payload}`;
@@ -70,7 +88,7 @@ function encrypt(payload, keys, teste = {}) {
  * Manda uma notificação. Retorna { ok, status, gone } — gone = inscrição não existe mais (apagar).
  * subscription: { endpoint, keys: { p256dh, auth } }
  */
-async function sendNotification(subscription, payload, vapid, { ttl = 24 * 3600, urgency = 'normal', topic = '', fetchImpl = fetch, timeoutMs = 15000 } = {}) {
+async function enviarUmaVez(subscription, payload, vapid, { ttl, urgency, topic, fetchImpl, timeoutMs }) {
   const { body } = encrypt(payload, subscription.keys);
   const headers = {
     'Content-Encoding': 'aes128gcm',
@@ -85,12 +103,37 @@ async function sendNotification(subscription, payload, vapid, { ttl = 24 * 3600,
   try {
     const res = await fetchImpl(subscription.endpoint, { method: 'POST', headers, body, signal: controller?.signal });
     const status = res.status;
-    return { ok: status >= 200 && status < 300, status, gone: status === 404 || status === 410 };
+    let motivo = '';
+    if (status >= 300) {
+      try {
+        motivo = String(await res.text()).slice(0, 120);
+      } catch {}
+    }
+    return { ok: status >= 200 && status < 300, status, gone: status === 404 || status === 410, error: motivo };
   } catch (error) {
-    return { ok: false, status: 0, gone: false, error: error?.message || String(error) };
+    return { ok: false, status: 0, gone: false, error: error?.cause?.code || error?.message || String(error) };
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/**
+ * Manda uma notificação. Retorna { ok, status, gone } — gone = inscrição não existe mais (apagar).
+ * subscription: { endpoint, keys: { p256dh, auth } }
+ * Se a rede falhar (conexão reaproveitada que caiu) ou o serviço recusar por um instante (403/429/5xx),
+ * tenta de novo com token novo: um aviso não pode se perder.
+ */
+async function sendNotification(subscription, payload, vapid, { ttl = 24 * 3600, urgency = 'normal', topic = '', fetchImpl = fetch, timeoutMs = 15000, tentativas = 3 } = {}) {
+  let r;
+  for (let i = 0; i < tentativas; i += 1) {
+    r = await enviarUmaVez(subscription, payload, vapid, { ttl, urgency, topic, fetchImpl, timeoutMs });
+    if (r.ok || r.gone) return r;
+    const temporario = r.status === 0 || r.status === 403 || r.status === 429 || r.status >= 500;
+    if (!temporario) return r;
+    if (r.status === 403) limparTokenVapid(subscription.endpoint);
+    if (i < tentativas - 1) await new Promise((ok) => setTimeout(ok, 600 * (i + 1)));
+  }
+  return r;
 }
 
 module.exports = { gerarChavesVapid, vapidAuthorization, encrypt, sendNotification, b64u, fromB64u };
