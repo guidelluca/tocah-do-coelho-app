@@ -2323,6 +2323,7 @@ function cleanupRequests() {
 const push = createNotificacoes({
   readRangeOrEmpty,
   appendRow,
+  appendRows,
   writeCells,
   ensureSheetExists,
   readConfig,

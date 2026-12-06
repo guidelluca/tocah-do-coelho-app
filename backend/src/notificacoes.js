@@ -41,6 +41,7 @@ function createNotificacoes(deps) {
   const {
     readRangeOrEmpty,
     appendRow,
+    appendRows,
     writeCells,
     ensureSheetExists,
     readConfig,
@@ -278,7 +279,10 @@ function createNotificacoes(deps) {
         await ensureSheetExists(LOG_SHEET, LOG_HEADER);
         logPronto = true;
       }
-      for (const l of linhas) await appendRow(`${LOG_SHEET}!A:G`, l.map((x) => String(x).slice(0, 120)));
+      const rows = linhas.map((l) => l.map((x) => String(x).slice(0, 120)));
+      // Uma chamada só para todas as linhas: não gasta a cota da planilha quando a casa tem muitos aparelhos.
+      if (appendRows) await appendRows(`${LOG_SHEET}!A:G`, rows);
+      else for (const r of rows) await appendRow(`${LOG_SHEET}!A:G`, r);
     } catch (e) {
       log.warn?.('[push] log', e?.message);
     }
