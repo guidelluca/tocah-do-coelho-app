@@ -8,7 +8,7 @@ import { MyTaskCard } from '../components/MyTaskCard';
 import { MaquinaCard } from '../components/MaquinaCard';
 import { AluguelPago } from '../components/AluguelPago';
 import { PushConviteCard, PushSheet } from '../components/PushSheet';
-import { RemoteImage, HOUSE_SOURCES } from '../components/RemoteImage';
+import { RemoteImage } from '../components/RemoteImage';
 import { AppText, Avatar, BottomSheet, Card, Divider, Icon, IconButton, ListRow, MoneyText, PressableScale, SectionHeader, SkeletonCard, StatusPill } from '../components/ui';
 import { useResident } from '../context/ResidentContext';
 import { useTheme } from '../theme/ThemeContext';
@@ -18,7 +18,8 @@ import { dueInfo, formatMonthReference } from '../utils/date';
 import { toNumber } from '../utils/money';
 import { displayName, sameName } from '../utils/text';
 
-const LOCAL_HOUSE = require('../../assets/splash-icon.png');
+// Foto da galera (vai junto com o app: abre na hora, mesmo offline).
+const FOTO_CASA = require('../../assets/casa.jpg');
 
 /** Soma o que eu devo / o que me devem a partir dos acertos individuais. */
 function useBalances(acertos, resident) {
@@ -74,10 +75,16 @@ export function HomeScreen() {
     <Screen title="Início" subtitle={monthLabel} onRefresh={refreshAll}>
       {/* FOTO DA CASA (logo abaixo do cabeçalho, como no app original) */}
       <View style={[styles.hero, { borderRadius: radius.xl, marginBottom: spacing.md }]}>
-        <RemoteImage sources={HOUSE_SOURCES} fallback={LOCAL_HOUSE} style={StyleSheet.absoluteFill} accessibilityLabel="Foto da casa" />
-        <View style={[styles.heroOverlay, { backgroundColor: colors.imageScrim, padding: spacing.lg }]}>
-          <AppText variant="heading" color="onImage">República Tocah do Coelho</AppText>
-          {!!cfg.fraseHome && <AppText variant="caption" color="onImage">{cfg.fraseHome}</AppText>}
+        <RemoteImage sources={[]} fallback={FOTO_CASA} style={StyleSheet.absoluteFill} accessibilityLabel="Foto da galera da casa" />
+        {/* Degradê só embaixo: o texto fica legível sem cobrir os rostos. */}
+        <View pointerEvents="none" style={styles.heroFade}>
+          {[0.0, 0.08, 0.18, 0.3, 0.42, 0.55].map((a) => (
+            <View key={a} style={{ flex: 1, backgroundColor: `rgba(20,0,35,${a})` }} />
+          ))}
+        </View>
+        <View style={[styles.heroOverlay, { padding: spacing.lg, paddingTop: spacing.sm }]}>
+          <AppText variant="heading" color="onImage" style={styles.heroText}>República Tocah do Coelho</AppText>
+          {!!cfg.fraseHome && <AppText variant="caption" color="onImage" style={styles.heroText}>{cfg.fraseHome}</AppText>}
         </View>
       </View>
 
@@ -205,6 +212,8 @@ const styles = StyleSheet.create({
   wrapRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
   actions: { flexDirection: 'row', alignItems: 'stretch' },
   shortcut: { flex: 1, alignItems: 'center', gap: 6, borderWidth: 1, minHeight: 84, justifyContent: 'center' },
-  hero: { height: 230, overflow: 'hidden', justifyContent: 'flex-end' },
+  hero: { height: 250, overflow: 'hidden', justifyContent: 'flex-end' },
   heroOverlay: { gap: 2 },
+  heroFade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '55%' },
+  heroText: { textShadowColor: 'rgba(0,0,0,0.6)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
 });
