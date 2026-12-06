@@ -15,6 +15,8 @@ const PUSH_SHEET = 'PushInscricoes';
 const PUSH_HEADER = ['id', 'morador', 'endpoint', 'p256dh', 'auth', 'preferencias', 'aparelho', 'criadoEm', 'ultimoEnvio', 'ativo'];
 const ESTADO_SHEET = 'PushEstado';
 const ESTADO_HEADER = ['chave', 'valor', 'atualizadoEm'];
+const LOG_SHEET = 'PushLog';
+const LOG_HEADER = ['quando', 'morador', 'aparelho', 'categoria', 'titulo', 'resultado', 'codigo'];
 
 const CATEGORIAS = [
   { id: 'aluguel', label: 'Aluguel, planilha e contas da casa', desc: 'Planilha do mês fechando, dia de pagar o aluguel (4 lembretes no dia), mês fechado, conta nova e conta paga.' },
@@ -62,6 +64,7 @@ function createNotificacoes(deps) {
     return s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : '';
   };
   const morador = (v) => feedLib.canonicalResident(v);
+  const moradores = () => (feedLib.RESIDENTS || []).slice();
   const dinheiro = (v) => brl(typeof v === 'number' ? v : toNumberLike(v));
   const numero = (v) => {
     const n = typeof v === 'number' ? v : toNumberLike(v);
@@ -194,6 +197,11 @@ function createNotificacoes(deps) {
       prefs: este ? este.prefs : parsePrefs(''),
       aparelhos: lista.filter((s) => s.morador === nome).map((s) => ({ id: s.id, aparelho: s.aparelho, criadoEm: s.criadoEm, ultimoEnvio: s.ultimoEnvio, este: s.endpoint === endpoint })),
       moradoresComPush: Array.from(new Set(lista.map((s) => s.morador))).sort(),
+      casa: moradores().map((n) => {
+        const meus = lista.filter((s) => s.morador === n);
+        const ultimo = meus.map((s) => s.ultimoEnvio).filter(Boolean).sort().pop() || '';
+        return { nome: n, aparelhos: meus.map((s) => s.aparelho || 'Aparelho'), ultimoEnvio: ultimo };
+      }),
     };
   }
 
@@ -218,36 +226,62 @@ function createNotificacoes(deps) {
     const fora = new Set((Array.isArray(exceto) ? exceto : [exceto]).map(morador).filter(Boolean));
     let lista;
     try {
-      lista = await lerInscricoes();
+      // Leitura fresca: um celular que acabou de ativar já entra no próximo aviso.
+      lista = await lerInscricoes({ fresh: true });
     } catch {
       return { ok: true, enviados: 0 };
     }
-    const destinos = lista.filter((s) => s.ativo && (!alvo || alvo.has(s.morador)) && !fora.has(s.morador) && s.prefs[categoria] !== false);
-    if (!destinos.length) return { ok: true, enviados: 0 };
-    const v = await vapid();
-    const payload = { title: titulo, body: corpo, url: url || urlDe(abrir), tag: tag || categoria, categoria };
     const agoraIso = new Date().toISOString();
-    const updates = [];
+    const nomesAlvo = alvo ? Array.from(alvo) : moradores();
+    const destinos = lista.filter((s) => s.ativo && (!alvo || alvo.has(s.morador)) && !fora.has(s.morador) && s.prefs[categoria] !== false);
+    const linhasLog = [];
+    // Quem deveria receber mas não tem nenhum celular ativo fica registrado no log.
+    nomesAlvo.filter((n) => !fora.has(n) && !destinos.some((s) => s.morador === n)).forEach((n) => {
+      const temAtivo = lista.some((s) => s.ativo && s.morador === n);
+      linhasLog.push([agoraIso, n, '', categoria, titulo, temAtivo ? 'categoria desligada' : 'sem celular ativo', '']);
+    });
     let enviados = 0;
-    await Promise.all(destinos.map(async (s) => {
-      const r = await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, v, { ttl: ttl || 24 * 3600, fetchImpl, topic: tag || categoria });
-      if (r.ok) {
-        enviados += 1;
-        updates.push({ row: s.row, col: 8, value: agoraIso });
-      } else if (r.gone) {
-        updates.push({ row: s.row, col: 9, value: 'NÃO' });
-      } else {
-        log.warn?.('[push] falhou', s.morador, r.status, r.error || '');
-      }
-    }));
-    if (updates.length) {
-      try {
-        await writeCells(PUSH_SHEET, updates);
-      } catch (e) {
-        log.warn?.('[push] não deu para anotar o envio', e?.message);
+    if (destinos.length) {
+      const v = await vapid();
+      const payload = { title: titulo, body: corpo, url: url || urlDe(abrir), tag: tag || `${categoria}-${Date.now()}`, categoria };
+      const updates = [];
+      await Promise.all(destinos.map(async (s) => {
+        // urgency high: o iPhone/Android entregam na hora mesmo com a tela bloqueada ou em economia de bateria.
+        const r = await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, v, { ttl: ttl || 24 * 3600, fetchImpl, urgency: 'high' });
+        if (r.ok) {
+          enviados += 1;
+          updates.push({ row: s.row, col: 8, value: agoraIso });
+        } else if (r.gone) {
+          updates.push({ row: s.row, col: 9, value: 'NÃO' });
+        } else {
+          log.warn?.('[push] falhou', s.morador, r.status, r.error || '');
+        }
+        linhasLog.push([agoraIso, s.morador, s.aparelho, categoria, titulo, r.ok ? 'entregue ao serviço' : r.gone ? 'inscrição expirada (desativada)' : 'falhou', String(r.status || r.error || '')]);
+      }));
+      if (updates.length) {
+        try {
+          await writeCells(PUSH_SHEET, updates);
+        } catch (e) {
+          log.warn?.('[push] não deu para anotar o envio', e?.message);
+        }
       }
     }
+    registrarLog(linhasLog);
     return { ok: true, enviados };
+  }
+
+  let logPronto = false;
+  async function registrarLog(linhas) {
+    if (!linhas.length) return;
+    try {
+      if (!logPronto) {
+        await ensureSheetExists(LOG_SHEET, LOG_HEADER);
+        logPronto = true;
+      }
+      for (const l of linhas) await appendRow(`${LOG_SHEET}!A:G`, l.map((x) => String(x).slice(0, 120)));
+    } catch (e) {
+      log.warn?.('[push] log', e?.message);
+    }
   }
 
   /** Para os hooks: não segura a resposta do app e nunca derruba a ação. */
@@ -267,8 +301,8 @@ function createNotificacoes(deps) {
       title: '🐰 Notificações da República Tocah do Coelho ligadas!',
       body: `Tudo certo, ${nomeCurto(s.morador)}. É assim que os avisos da casa vão chegar.`,
       url: appUrl,
-      tag: 'teste',
-    }, v, { fetchImpl });
+      tag: `teste-${Date.now()}`,
+    }, v, { fetchImpl, urgency: 'high' });
     if (r.gone) await writeCells(PUSH_SHEET, [{ row: s.row, col: 9, value: 'NÃO' }]);
     if (!r.ok) throw Object.assign(new Error(r.gone ? 'O celular cancelou a inscrição. Ative de novo.' : 'O serviço de notificações não aceitou agora. Tente de novo.'), { status: 502 });
     return { ok: true, message: 'Notificação de teste enviada.' };

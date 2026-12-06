@@ -201,10 +201,24 @@ export function PushSheet({ visible, onClose, onChange }) {
         </>
       )}
 
-      {!!status?.moradoresComPush?.length && (
-        <AppText variant="caption" color="textMuted" style={{ marginTop: spacing.md, textAlign: 'center' }}>
-          Com notificação ligada: {status.moradoresComPush.map(displayName).join(', ')}
-        </AppText>
+      {!!status?.casa?.length && (
+        <View style={{ marginTop: spacing.lg }}>
+          <AppText variant="overline" color="textMuted" style={{ marginBottom: spacing.xs }}>Quem recebe na casa</AppText>
+          {status.casa.map((p) => {
+            const ligado = p.aparelhos.length > 0;
+            return (
+              <View key={p.nome} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 6 }}>
+                <Icon name={ligado ? 'bell-check-outline' : 'bell-off-outline'} size={18} color={ligado ? 'success' : 'textMuted'} />
+                <View style={{ flex: 1 }}>
+                  <AppText variant="bodyStrong">{displayName(p.nome)}</AppText>
+                  <AppText variant="caption" color="textMuted">
+                    {ligado ? p.aparelhos.join(' · ') : 'Ainda não ativou: não recebe nada com o app fechado'}
+                  </AppText>
+                </View>
+              </View>
+            );
+          })}
+        </View>
       )}
     </BottomSheet>
   );
