@@ -550,7 +550,7 @@ function atualizarLinkWhatsTarefa(morador, tarefa, isLembrete, aba, dadosAba) {
       '\n📍 *' + nomeBonitoTarefa_(tarefa.area) + '*' +
       '\n⏰ ' + prazoBonito_(tarefa.prazo) + ' · ' + tarefa.freq +
       '\n\n📝 ' + limparHtmlEscala_(tarefa.desc) +
-      '\n\n✅ Quando terminar, marque no app: ' + APP_URL;
+      '\n\n📱 Escala e avisos no app: ' + APP_URL;
   const linkWhats = 'https://api.whatsapp.com/send?phone=' + morador.tel + '&text=' + encodeURIComponent(textoWhats);
   for (var j = 1; j < dadosAba.length; j++) {
     if (dadosAba[j][0] && dadosAba[j][0].toString().toUpperCase().indexOf(morador.nome) !== -1) {
@@ -658,7 +658,8 @@ function enviarNotificacoesDiarias() {
   const atribuicoes = atribuicoesComAjustes_(0);
   const banheiraoResp = getBanheiraoSemana();
   const tarefaBanheirao = getTarefaBanheirao();
-  const feitos = concluidasNoApp_();
+  const ligada = avaliacaoLigada_();
+  const feitos = ligada ? concluidasNoApp_() : {};
 
   // Segunda já tem o e-mail da escala às 8h: não manda o diário junto.
   const ehSegunda = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'u') === '1';
@@ -675,7 +676,7 @@ function enviarNotificacoesDiarias() {
 
   // Com a régua de cobrança ligada (gatilho de hora em hora), quem está perto do prazo
   // ou atrasado recebe os avisos dela — o diário simples não sai junto.
-  var reguaAtiva = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'tickAvaliacaoTocah'; });
+  var reguaAtiva = ligada && ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'tickAvaliacaoTocah'; });
   var feitosAnt = reguaAtiva && cicloKey_(-1) >= avaliacaoInicio_() ? concluidasNoApp_(-1) : null;
   var estado = reguaAtiva ? estadoAvaliacaoDoApp_() : null;
 
@@ -1282,7 +1283,7 @@ function htmlEmailRodape(textoRodape) {
       '<div style="margin-top:8px;font-size:11px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:' + TOCAH_COR.textSubtle + ';">' +
       '🐰 República Tocah do Coelho</div>\n' +
       '<div style="margin-top:6px;font-size:12px;font-weight:600;line-height:1.5;color:' + TOCAH_COR.textSubtle + ';">' +
-      (textoRodape || 'Mensagem automática das tarefas. Marque como feita no app ou alinhe no grupo da casa.') + '</div>\n' +
+      (textoRodape || 'Mensagem automática das tarefas. A escala também está no app. Qualquer troca, alinhe no grupo da casa.') + '</div>\n' +
       '<div style="margin-top:6px;font-size:12px;font-weight:700;"><a href="' + GUIA_TAREFAS_URL + '" style="color:' + TOCAH_COR.primary + ';text-decoration:none;">Como funcionam as tarefas &rarr;</a></div>\n' +
       '</td></tr>\n'
   );
@@ -1302,7 +1303,7 @@ function montarHtmlEmailUnico(atribuicoes, isLembrete, banheiraoResp, tarefaBanh
       'Escala da semana: quem cuida de cada área, prazos e o que fazer.';
   var intro = isLembrete ?
       'O prazo da semana está acabando. Confiram o que falta pra ninguém pagar multa:' :
-      'Quem cuida de cada área nesta semana, até quando e o que fazer. Quando terminar, marque como feita no app.';
+      'Quem cuida de cada área nesta semana, até quando e o que fazer. A escala também fica no app da casa.';
   if (isLembrete && statusApp) {
     var faltam = atribuicoes.filter(function (a) { return !statusApp[normNome_(a.morador.nome)]; })
         .map(function (a) { return a.morador.nome.charAt(0) + a.morador.nome.slice(1).toLowerCase(); });
@@ -1446,6 +1447,7 @@ function tarefaDiaria_(tarefa) {
  * ===================================================================== */
 
 function lembreteDomingoPendentes() {
+  if (!avaliacaoLigada_()) return; // entrega com foto desligada
   if (ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'tickAvaliacaoTocah'; })) {
     cobrancaTarefasTocah(); // a régua já cobre o domingo (hoje, 18h e 22h)
     return;
@@ -1869,16 +1871,20 @@ function tickAvaliacaoTocah() {
   } catch (e) {
     erroTick = 'servidor não respondeu (deve estar acordando)';
   }
-  var estado = estadoAvaliacaoDoApp_();
-  try {
-    cobrancaTarefasTocah(estado);
-  } catch (e) {
-    registrarLog('ERRO cobrança de tarefas', String(e));
-  }
-  try {
-    cobrancaAvaliacaoTocah_(estado);
-  } catch (e) {
-    registrarLog('ERRO cobrança de avaliação', String(e));
+  // Entrega com foto e avaliação semanal não estão em uso na casa: só cobra se avaliacaoAtiva = sim na Config.
+  var avaliacaoLigada = avaliacaoLigada_();
+  var estado = avaliacaoLigada ? estadoAvaliacaoDoApp_() : true;
+  if (avaliacaoLigada) {
+    try {
+      cobrancaTarefasTocah(estado);
+    } catch (e) {
+      registrarLog('ERRO cobrança de tarefas', String(e));
+    }
+    try {
+      cobrancaAvaliacaoTocah_(estado);
+    } catch (e) {
+      registrarLog('ERRO cobrança de avaliação', String(e));
+    }
   }
   try {
     verificarNovosGastos_();
@@ -2492,7 +2498,13 @@ function htmlPendentesSemanaPassada_() {
   return '<tr><td>' + htmlEmailLead('📸 Ainda falta a foto da semana passada: ' + nomes + '. Dá até <b>quarta 23h59</b> — depois disso entra multa de R$ ' + multaValor_() + '.', true) + '</td></tr>\n';
 }
 
+/** Entrega com foto + avaliação semanal: desligada, a não ser que a aba Config tenha avaliacaoAtiva = sim. */
+function avaliacaoLigada_() {
+  return /^(sim|s|true|1)$/i.test(String(configValor_('avaliacaoAtiva', 'não')).trim());
+}
+
 function safePendentesSemanaPassada_() {
+  if (!avaliacaoLigada_()) return '';
   try {
     return htmlPendentesSemanaPassada_();
   } catch (e) {

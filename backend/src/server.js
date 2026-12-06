@@ -69,6 +69,7 @@ const DEFAULT_CONFIG = [
   ['regrasDaCasa', 'Limpe o que usar, respeite os turnos e registre gastos no mesmo dia.'],
   ['descricaoTarefa', 'Varrer, tirar lixos e organizar.'],
   ['fraseHome', 'Gente, sabe aquele momento que você já gozou tudo que cê tinha pra gozar?'],
+  ['avaliacaoAtiva', 'não'],
   ['avaliacaoInicio', '2026-W46'],
   ['avaliacaoToleranciaDias', '3'],
   ['avaliacaoMultaAuto', 'sim'],
@@ -876,7 +877,18 @@ async function notificarEventosAvaliacao(events) {
   }
 }
 
+/** Avaliação semanal com foto não está em uso na casa: só roda com avaliacaoAtiva = sim na aba Config. */
+async function avaliacaoAtiva() {
+  try {
+    const cfg = await readConfig();
+    return /^(sim|s|true|1|yes)$/i.test(String(cfg.avaliacaoAtiva || '').trim());
+  } catch {
+    return false;
+  }
+}
+
 async function processarCiclos({ force = false } = {}) {
+  if (!(await avaliacaoAtiva())) return { ok: true, desativada: true };
   if (!force && Date.now() - lastProcessAt < 60000) return { skipped: true };
   if (processing) return processing;
   processing = withWriteLock(async () => {

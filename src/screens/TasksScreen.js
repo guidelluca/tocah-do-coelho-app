@@ -1,101 +1,70 @@
-import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { Screen } from '../components/Screen';
-import { AvaliarTab, DeliveryCard, DesempenhoTab, EntregasCard, GaleriaEntrega, NotasAoVivoCard, PinAviso } from '../components/tasks';
-import { ADMIN, AdminTab } from '../components/admin';
+import { MyTaskCard } from '../components/MyTaskCard';
 import { MaquinaCard } from '../components/MaquinaCard';
-import { sameName } from '../utils/text';
-import { AppText, BottomSheet, Card, Chip, Icon, SkeletonCard } from '../components/ui';
+import { AppText, Avatar, Card, EmptyState, Icon, ListRow, SkeletonCard } from '../components/ui';
 import { useResident } from '../context/ResidentContext';
 import { useTheme } from '../theme/ThemeContext';
-import { useAvaliacao, useDesempenho, useNilde } from '../data/hooks';
-import { invalidateResources } from '../data/store';
+import { useEscala, useNilde } from '../data/hooks';
+import { invalidateResources, useSyncInfo } from '../data/store';
+import { weekRangeLabel } from '../utils/date';
+import { displayName, sameName } from '../utils/text';
 
+/** Tarefas: sua tarefa, a escala da casa na semana, máquina de lavar e Nilde. */
 export function TasksScreen() {
   const navigation = useNavigation();
-  const route = useRoute();
   const { spacing } = useTheme();
   const { resident } = useResident();
-  const av = useAvaliacao(resident);
-  const desempenho = useDesempenho();
+  const escala = useEscala();
   const nilde = useNilde();
-  const [tab, setTab] = useState('semana');
-  const [photoList, setPhotoList] = useState([]);
+  const { serverWeek } = useSyncInfo();
 
-  useEffect(() => {
-    if (route.params?.tab) setTab(route.params.tab);
-  }, [route.params?.at, route.params?.tab]);
-
-  const data = av.data;
-  const key = data?.emAvaliacao;
-  const emAvaliacao = key ? [data?.anterior, data?.atual].find((c) => c && c.key === key) : null;
-  const prog = emAvaliacao?.avaliacoes?.porAvaliador?.[String(resident || '').toUpperCase()];
-  const faltam = prog ? prog.total - prog.feitas : 0;
+  const list = Array.isArray(escala.data) ? escala.data : [];
   const nildeToday = nilde.data ? Object.keys(nilde.data.log?.[nilde.data.today] || {}).length : null;
-  const anteriorPendente = data?.anterior && data.anterior.phase === 'entregas' ? data.anterior : null;
 
   const refresh = () => {
-    invalidateResources('avaliacao', 'feed', 'ratings', 'escala');
-    return av.refresh();
+    invalidateResources('feed', 'escala');
+    return escala.refresh();
   };
 
   return (
-    <Screen title="Tarefas" subtitle={data?.atual ? `Tarefas · ${data.atual.periodo}` : 'Tarefas'} onRefresh={refresh}>
-      <View style={[styles.tabs, { gap: spacing.sm, marginBottom: spacing.md }]} accessibilityRole="tablist">
-        <Chip label="Semana" icon="calendar-check-outline" selected={tab === 'semana'} onPress={() => setTab('semana')} />
-        <Chip label="Avaliar" icon="star-outline" selected={tab === 'avaliar'} onPress={() => setTab('avaliar')} count={faltam > 0 ? faltam : undefined} />
-        <Chip label="Desempenho" icon="podium" selected={tab === 'desempenho'} onPress={() => setTab('desempenho')} />
-        {sameName(resident, ADMIN) && <Chip label="Admin" icon="shield-account-outline" selected={tab === 'admin'} onPress={() => setTab('admin')} />}
-      </View>
+    <Screen title="Tarefas" subtitle={serverWeek ? `Tarefas · ${weekRangeLabel(serverWeek)}` : 'Tarefas'} onRefresh={refresh}>
+      <MyTaskCard />
 
-      {av.loading && !data && <SkeletonCard lines={4} />}
+      <Card style={{ marginBottom: spacing.md }}>
+        <AppText variant="heading" style={{ marginBottom: spacing.sm }}>A casa nesta semana</AppText>
+        {escala.loading && !list.length && <SkeletonCard lines={3} />}
+        {!escala.loading && !list.length && <EmptyState icon="calendar-blank-outline" title="Escala vazia" message="A escala da semana aparece aqui assim que for publicada na planilha." compact />}
+        {list.map((item, i) => {
+          const me = sameName(item.nome, resident);
+          return (
+            <ListRow
+              key={`${item.nome}-${i}`}
+              left={<Avatar name={item.nome} size={44} />}
+              title={me ? `${displayName(item.nome)} (você)` : displayName(item.nome)}
+              subtitle={`${item.tarefa || 'Sem tarefa'}${item.prazo ? ` · até ${String(item.prazo).toLowerCase()}` : ''}`}
+            />
+          );
+        })}
+      </Card>
 
-      {tab === 'semana' && (
-        <>
-          <PinAviso data={data} />
-          <DeliveryCard />
-          {emAvaliacao && faltam > 0 && (
-            <Card variant="primary" onPress={() => setTab('avaliar')} style={{ marginBottom: spacing.md }} accessibilityLabel="Abrir avaliação">
-              <View style={[styles.row, { gap: spacing.md }]}>
-                <Icon name="star-circle" size={28} color="onPrimarySoft" />
-                <View style={{ flex: 1 }}>
-                  <AppText variant="bodyStrong" color="onPrimarySoft">Avaliação da semana {emAvaliacao.periodo} aberta</AppText>
-                  <AppText variant="caption" color="onPrimarySoft">Faltam {faltam} nota{faltam > 1 ? 's' : ''} suas</AppText>
-                </View>
-                <Icon name="chevron-right" color="onPrimarySoft" />
-              </View>
-            </Card>
-          )}
-          {emAvaliacao && <NotasAoVivoCard ciclo={emAvaliacao} />}
-          {anteriorPendente && <EntregasCard ciclo={anteriorPendente} titulo={`Semana passada · ${anteriorPendente.periodo}`} me={resident} onPhoto={setPhotoList} />}
-          {data?.atual && <EntregasCard ciclo={data.atual} titulo="Entregas desta semana" me={resident} onPhoto={setPhotoList} />}
-          <MaquinaCard />
-          <Card onPress={() => navigation.navigate('Nilde')} variant="primary" accessibilityLabel="Abrir Nilde">
-            <View style={[styles.row, { gap: spacing.md }]}>
-              <Icon name="rabbit" size={28} color="onPrimarySoft" />
-              <View style={{ flex: 1 }}>
-                <AppText variant="bodyStrong" color="onPrimarySoft">Nilde (todo dia)</AppText>
-                <AppText variant="caption" color="onPrimarySoft">{nildeToday === null ? 'Feno à vontade, água fresca e 3 checks por dia.' : `Hoje: ${nildeToday} de 3 refeições registradas`}</AppText>
-              </View>
-              <Icon name="chevron-right" color="onPrimarySoft" />
-            </View>
-          </Card>
-        </>
-      )}
+      <MaquinaCard />
 
-      {tab === 'avaliar' && data && <AvaliarTab data={data} />}
-      {tab === 'admin' && sameName(resident, ADMIN) && <AdminTab />}
-      {tab === 'desempenho' && (desempenho.loading && !desempenho.data ? <SkeletonCard lines={5} /> : <DesempenhoTab data={data} desempenho={desempenho.data} />)}
-
-      <BottomSheet visible={photoList.length > 0} onClose={() => setPhotoList([])} title={photoList.length > 1 ? `Fotos da tarefa (${photoList.length})` : 'Foto da tarefa'}>
-        {photoList.length > 0 && <GaleriaEntrega fotos={photoList} />}
-      </BottomSheet>
+      <Card onPress={() => navigation.navigate('Nilde')} variant="primary" accessibilityLabel="Abrir Nilde">
+        <View style={[styles.row, { gap: spacing.md }]}>
+          <Icon name="rabbit" size={28} color="onPrimarySoft" />
+          <View style={{ flex: 1 }}>
+            <AppText variant="bodyStrong" color="onPrimarySoft">Nilde (todo dia)</AppText>
+            <AppText variant="caption" color="onPrimarySoft">{nildeToday === null ? 'Feno à vontade, água fresca e 3 checks por dia.' : `Hoje: ${nildeToday} de 3 refeições registradas`}</AppText>
+          </View>
+          <Icon name="chevron-right" color="onPrimarySoft" />
+        </View>
+      </Card>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
-  tabs: { flexDirection: 'row', flexWrap: 'wrap' },
 });

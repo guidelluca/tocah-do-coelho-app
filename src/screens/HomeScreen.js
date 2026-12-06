@@ -8,7 +8,6 @@ import { MyTaskCard } from '../components/MyTaskCard';
 import { MaquinaCard } from '../components/MaquinaCard';
 import { AluguelPago } from '../components/AluguelPago';
 import { PushConviteCard, PushSheet } from '../components/PushSheet';
-import { AvaliacaoBanner } from '../components/tasks';
 import { RemoteImage, HOUSE_SOURCES } from '../components/RemoteImage';
 import { AppText, Avatar, BottomSheet, Card, Divider, Icon, IconButton, ListRow, MoneyText, PressableScale, SectionHeader, SkeletonCard, StatusPill } from '../components/ui';
 import { useResident } from '../context/ResidentContext';
@@ -115,7 +114,6 @@ export function HomeScreen() {
       )}
 
       {/* SUA TAREFA */}
-      <AvaliacaoBanner onPress={() => navigation.navigate('Tarefas', { tab: 'avaliar', at: Date.now() })} />
       <PushConviteCard key={pushVersao} onOpen={() => setPushOpen(true)} />
       <MyTaskCard />
       <MaquinaCard compact onPress={() => navigation.navigate('Tarefas', { tab: 'semana', at: Date.now() })} />
