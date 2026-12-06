@@ -3233,7 +3233,7 @@ function enviarAvisoColetivo_(it, snap, opcoes) {
     if (!m.email) return;
     var ehPagador = pagador && normNome_(m.nome) === normNome_(pagador.nome);
     var corrigido = it.corrigido;
-    var titulo = corrigido ? 'Gasto da casa corrigido' : (ehPagador ? 'Seu gasto entrou na planilha' : nomePag + ' lançou um gasto da casa');
+    var titulo = corrigido ? 'Gasto coletivo corrigido' : (ehPagador ? 'Seu gasto coletivo entrou na planilha' : nomePag + ' lançou um gasto coletivo');
     var sub = escHtml_(it.oQue || 'Gasto da casa') + (corrigido ? ' · antes ' + fmtDinheiro_(corrigido.valorAntes) : '');
     var linhas = [
       htmlLinhaValor_('Quem pagou', escHtml_(nomePag)),
@@ -3244,7 +3244,7 @@ function enviarAvisoColetivo_(it, snap, opcoes) {
     if (it.obs) linhas.push(htmlLinhaValor_('Obs.', escHtml_(it.obs)));
     var html =
         htmlEmailDocOpen(nomePag + ' · ' + (it.oQue || 'gasto da casa') + ' · ' + fmtDinheiro_(it.valor) + ' · sua parte ' + fmtDinheiro_(parte)) +
-        htmlHeroGasto_('Gasto da casa · ' + escHtml_(snap.mesLabel || snap.mesReferencia), fmtDinheiro_(it.valor), titulo, sub, corrigido ? '✏️' : '🛒') +
+        htmlHeroGasto_('Gasto coletivo · ' + escHtml_(snap.mesLabel || snap.mesReferencia), fmtDinheiro_(it.valor), titulo, sub, corrigido ? '✏️' : '🛒') +
         htmlEmailCorpoAbre() +
         '<tr><td>' + htmlEmailCard_(htmlTituloCard_('O gasto') + htmlTabelaValores_(linhas)) + '</td></tr>\n' +
         '<tr><td>' + htmlResumoMorador_(m.nome, snap) + '</td></tr>\n' +
@@ -3252,7 +3252,7 @@ function enviarAvisoColetivo_(it, snap, opcoes) {
         htmlEmailCorpoFecha() + htmlRodapeGastos_() + htmlEmailDocClose();
     enviarEmail_({
       to: m.email,
-      subject: (opcoes.para ? '[TESTE] ' : '') + (corrigido ? '✏️ Gasto corrigido: ' : '🛒 ') + (it.oQue || 'Gasto da casa') + ' · ' + fmtDinheiro_(it.valor) +
+      subject: (opcoes.para ? '[TESTE] ' : '') + (corrigido ? '✏️ Gasto coletivo corrigido: ' : '🛒 Gasto coletivo: ') + (it.oQue || 'Gasto da casa') + ' · ' + fmtDinheiro_(it.valor) +
           ' · sua parte ' + fmtDinheiro_(parte),
       htmlBody: html,
       push: false, // a notificação de gasto sai do servidor do app, na hora
@@ -3288,17 +3288,17 @@ function enviarAvisoAcertos_(lista, snap, opcoes) {
     if (motivo) linhas.push(htmlLinhaValor_('Referente a', escHtml_(motivo)));
     if (lista.length > 1) linhas.push(htmlLinhaValor_('Dividido entre', lista.map(function (x) { return escHtml_(nomeCurto_(x.quem)); }).join(', ')));
     if (deveAoCredor > it.valor + 0.009) linhas.push(htmlLinhaValor_('Total que você deve a ' + escHtml_(nomeCred) + ' no mês', fmtDinheiro_(deveAoCredor)));
-    var titulo = it.corrigido ? 'Acerto corrigido' : 'Você tem um acerto novo';
+    var titulo = it.corrigido ? 'Acerto individual corrigido' : 'Você tem um acerto individual novo';
     var html =
         htmlEmailDocOpen('Você deve ' + fmtDinheiro_(it.valor) + ' para ' + nomeCred + (motivo ? ' · ' + motivo : '')) +
-        htmlHeroGasto_('Acerto · ' + escHtml_(snap.mesLabel || snap.mesReferencia), fmtDinheiro_(it.valor), titulo,
+        htmlHeroGasto_('Acerto individual · ' + escHtml_(snap.mesLabel || snap.mesReferencia), fmtDinheiro_(it.valor), titulo,
             'para ' + escHtml_(nomeCred) + (motivo ? ' · ' + escHtml_(motivo) : '') + (it.corrigido ? ' · antes ' + fmtDinheiro_(it.corrigido.valorAntes) : ''), it.corrigido ? '✏️' : '🤝') +
         htmlEmailCorpoAbre() +
         '<tr><td>' + htmlEmailCard_(htmlTituloCard_('O acerto') + htmlTabelaValores_(linhas)) + '</td></tr>\n' +
         '<tr><td>' + htmlEmailLead('Pague direto para ' + escHtml_(nomeCred) + ' (Pix ou como combinarem). Depois de pagar, toque em Quitar no app (Finanças → Acertos).') + '</td></tr>\n' +
         '<tr><td>' + htmlResumoMorador_(dev.nome, snap) + '</td></tr>\n' +
         htmlEmailCorpoFecha() + htmlRodapeGastos_() + htmlEmailDocClose();
-    mandar(dev.email, (it.corrigido ? '✏️ Acerto corrigido: ' : '🤝 ') + 'você deve ' + fmtDinheiro_(it.valor) + ' para ' + nomeCred + (motivo ? ' · ' + motivo : ''), html);
+    mandar(dev.email, (it.corrigido ? '✏️ Acerto individual corrigido: ' : '🤝 Acerto individual: ') + 'você deve ' + fmtDinheiro_(it.valor) + ' para ' + nomeCred + (motivo ? ' · ' + motivo : ''), html);
   });
   // Quem recebe: um e-mail só, com todos.
   if (credor && !(opcoes.para && n > 0)) {
@@ -3308,13 +3308,13 @@ function enviarAvisoAcertos_(lista, snap, opcoes) {
     var quemTxt = quem.length > 1 ? quem.slice(0, -1).join(', ') + ' e ' + quem[quem.length - 1] : quem[0];
     var htmlC =
         htmlEmailDocOpen(quemTxt + (quem.length > 1 ? ' te devem ' : ' te deve ') + fmtDinheiro_(total) + (motivo ? ' · ' + motivo : '')) +
-        htmlHeroGasto_('Acerto · ' + escHtml_(snap.mesLabel || snap.mesReferencia), fmtDinheiro_(total),
+        htmlHeroGasto_('Acerto individual · ' + escHtml_(snap.mesLabel || snap.mesReferencia), fmtDinheiro_(total),
             escHtml_(quemTxt) + (quem.length > 1 ? ' te devem' : ' te deve'), motivo ? escHtml_(motivo) : 'acerto lançado na planilha', '💸') +
         htmlEmailCorpoAbre() +
         '<tr><td>' + htmlEmailCard_(htmlTituloCard_('Quem te deve') + htmlTabelaValores_(linhasC)) + '</td></tr>\n' +
         '<tr><td>' + htmlResumoMorador_(credor.nome, snap) + '</td></tr>\n' +
         htmlEmailCorpoFecha() + htmlRodapeGastos_() + htmlEmailDocClose();
-    mandar(credor.email, '💸 ' + quemTxt + (quem.length > 1 ? ' te devem ' : ' te deve ') + fmtDinheiro_(total) + (motivo ? ' · ' + motivo : ''), htmlC);
+    mandar(credor.email, '💸 Acerto individual: ' + quemTxt + (quem.length > 1 ? ' te devem ' : ' te deve ') + fmtDinheiro_(total) + (motivo ? ' · ' + motivo : ''), htmlC);
   }
   return n;
 }

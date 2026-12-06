@@ -65,6 +65,7 @@ const STARTED_AT = new Date().toISOString();
 
 const DEFAULT_CONFIG = [
   ['vencimentoAluguel', '12'],
+  ['fechamentoPlanilha', '10'],
   ['regrasDaCasa', 'Limpe o que usar, respeite os turnos e registre gastos no mesmo dia.'],
   ['descricaoTarefa', 'Varrer, tirar lixos e organizar.'],
   ['fraseHome', 'Gente, sabe aquele momento que você já gozou tudo que cê tinha pra gozar?'],
@@ -1189,12 +1190,17 @@ const getActions = {
     push.depois(async () => {
       await push.verificarFinancas({ origem: 'tick', ultimaEdicao: Number(ultimaEdicaoFin) || 0 });
       await push.lembretesNilde();
+      await push.lembretesAluguel();
     });
     return { ok: true, ...res };
   },
 
   async getPushStatus({ usuario, endpoint }) {
     return push.status({ usuario, endpoint });
+  },
+
+  async getAluguelPagos() {
+    return push.statusAluguel();
   },
 
   async getTaskRatings({ strict, actor, history }) {
@@ -1687,7 +1693,13 @@ const postActions = {
     return { ...(await push.preferencias({ endpoint: body.endpoint, prefs: body.prefs })), message: 'Preferências salvas.' };
   },
 
-  async pushCancelar(body) {
+  async marcarAluguelPago(body) {
+    const r = await push.marcarAluguelPago({ usuario: body.usuario, pago: body.pago !== false });
+    bump('finance');
+    return r;
+  },
+
+    async pushCancelar(body) {
     await push.cancelar({ endpoint: body.endpoint });
     return { ok: true, message: 'Notificações desligadas neste celular.' };
   },
@@ -1906,8 +1918,8 @@ const postActions = {
       push.depois(() => push.notificar({
         para: 'todos',
         exceto: body.usuario ? [body.usuario] : [],
-        categoria: 'gastos',
-        titulo: `💡 ${nomeConta} paga`,
+        categoria: 'aluguel',
+        titulo: `💡 Conta da casa paga · ${nomeConta}`,
         corpo: [valorConta ? brl(toNumberLike(valorConta)) : '', body.usuario ? `marcada por ${push.nome(body.usuario)}` : ''].filter(Boolean).join(' · '),
         abrir: 'Financas',
         tag: `conta-${row}`,
@@ -2048,7 +2060,7 @@ const postActions = {
         para: [devedor, credorQ],
         exceto: usuario ? [usuario] : [],
         categoria: 'gastos',
-        titulo: `✅ Acerto quitado: ${valorQ}`,
+        titulo: `✅ Acerto individual quitado · ${valorQ}`,
         corpo: `${push.nome(devedor)} → ${push.nome(credorQ)}${motivoQ ? ' · ' + motivoQ : ''}${usuario ? ' · marcado por ' + push.nome(usuario) : ''}`,
         abrir: 'Financas',
         tag: `quitado-${row}`,

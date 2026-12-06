@@ -6,6 +6,7 @@ import { RentDetailSheet } from '../components/RentDetailSheet';
 import { CaixinhaSheet } from '../components/CaixinhaSheet';
 import { MyTaskCard } from '../components/MyTaskCard';
 import { MaquinaCard } from '../components/MaquinaCard';
+import { AluguelPago } from '../components/AluguelPago';
 import { PushConviteCard, PushSheet } from '../components/PushSheet';
 import { AvaliacaoBanner } from '../components/tasks';
 import { RemoteImage, HOUSE_SOURCES } from '../components/RemoteImage';
@@ -56,6 +57,10 @@ export function HomeScreen() {
   const myRow = (fin.residents || []).find((r) => sameName(r.nome, resident));
   const cfg = config.data?.config || {};
   const due = dueInfo(cfg.vencimentoAluguel, sheet);
+  // Dia em que a planilha do mês fecha para lançamentos (Config: fechamentoPlanilha).
+  const fechaDia = Number(cfg.fechamentoPlanilha) || (due ? Math.max(1, due.day - 2) : 0);
+  const fechaFalta = due && fechaDia ? due.daysLeft - (due.day - fechaDia) : null;
+  const fechaLabel = fechaFalta == null ? '' : fechaFalta < 0 ? `Planilha fechou dia ${fechaDia}` : fechaFalta === 0 ? 'Planilha fecha hoje' : fechaFalta === 1 ? 'Planilha fecha amanhã' : `Planilha fecha dia ${fechaDia}`;
   const balances = useBalances(fin.acertosIndividuais, resident);
   const totalCasa = (fin.residents || []).reduce((acc, r) => acc + toNumber(r.total), 0);
   const nildeToday = nilde.data ? Object.keys(nilde.data.log?.[nilde.data.today] || {}).length : null;
@@ -97,7 +102,9 @@ export function HomeScreen() {
           <View style={[styles.wrapRow, { gap: spacing.sm, marginTop: spacing.md }]}>
             {!!due && <StatusPill icon="calendar-clock" label={due.label} tone={dueTone === 'neutral' ? 'danger' : dueTone} />}
             {fin.isActive === false && !!fin.mesReferencia && <StatusPill label="Mês antigo" tone="warning" />}
+            {fin.isActive !== false && !!fechaDia && <StatusPill icon="table-lock" label={fechaLabel} tone={fechaFalta != null && fechaFalta <= 2 && fechaFalta >= 0 ? 'warning' : 'neutral'} />}
           </View>
+          {!!myRow && fin.isActive !== false && !!due && due.daysLeft <= 7 && <AluguelPago resident={resident} />}
           {!!myRow && (
             <View style={[styles.rowBetween, { marginTop: spacing.md }]}>
               <AppText variant="captionStrong" color="primary">Ver composição do aluguel</AppText>

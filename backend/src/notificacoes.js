@@ -17,7 +17,8 @@ const ESTADO_SHEET = 'PushEstado';
 const ESTADO_HEADER = ['chave', 'valor', 'atualizadoEm'];
 
 const CATEGORIAS = [
-  { id: 'gastos', label: 'Gastos, acertos e contas', desc: 'Gasto novo da casa, quem te deve, o que você deve, acerto quitado, conta paga.' },
+  { id: 'aluguel', label: 'Aluguel, planilha e contas da casa', desc: 'Planilha do mês fechando, dia de pagar o aluguel (4 lembretes no dia), mês fechado, conta nova e conta paga.' },
+  { id: 'gastos', label: 'Gastos coletivos e acertos individuais', desc: 'Gasto coletivo novo, acerto individual (quem te deve e o que você deve), correções e quitações.' },
   { id: 'caixinha', label: 'Caixinha', desc: 'Entradas e saídas da caixinha.' },
   { id: 'tarefas', label: 'Tarefas', desc: 'Escala da semana, lembretes de prazo e entregas.' },
   { id: 'avaliacao', label: 'Avaliação e multas', desc: 'Avaliação aberta, lembrete de nota, resultado e multa.' },
@@ -303,12 +304,38 @@ function createNotificacoes(deps) {
       const valor = numero(g.quanto);
       itens.push({ tipo: 'coletivo', linha: g.rowIndex, quem: g.quem, oQue: g.oQue || '', valor, obs: g.obs || '', id: ['C', semAcento(g.quem), String(g.oQue || '').trim().toLowerCase(), valor.toFixed(2)].join('|') });
     });
+    (parsed.contas || []).forEach((c) => {
+      const valor = numero(c.valor);
+      itens.push({ tipo: 'conta', linha: c.rowIndex, conta: c.conta || 'Conta', valor, vencimento: c.vencimento || '', id: ['K', String(c.conta || '').trim().toLowerCase(), valor.toFixed(2)].join('|') });
+    });
     (parsed.acertosIndividuais || []).forEach((a) => {
       const valor = numero(a.deveQuanto);
       itens.push({ tipo: 'acerto', linha: a.rowIndex, quem: a.quem, paraQuem: a.paraQuem || '', valor, obs: a.obs || '', id: ['A', semAcento(a.quem), semAcento(a.paraQuem), valor.toFixed(2), String(a.obs || '').trim().toLowerCase()].join('|') });
     });
     return itens;
   }
+
+  /** Total do mês (aluguel + contas + gastos + acertos) de cada morador, pela linha dele na aba do mês. */
+  function totaisDoMes(parsed) {
+    const out = {};
+    (parsed.residents || []).forEach((r) => {
+      const nome = morador(r.nome);
+      if (nome) out[nome] = numero(r.total);
+    });
+    return out;
+  }
+
+  const seuTotal = (totais, nome) => (totais[morador(nome)] ? `seu aluguel do mês agora: ${dinheiro(totais[morador(nome)])}` : '');
+
+  /** Manda uma notificação diferente para cada morador (com o total dele). */
+  async function paraCadaMorador(nomes, montar, base) {
+    for (const nome of nomes) {
+      const m = montar(nome);
+      if (m) await notificar({ ...base, ...m, para: nome });
+    }
+  }
+
+  const mesDaAba = (aba) => fin.monthLabel(fin.parseMonthSheetTitle(aba)) || aba;
 
   let verificando = null;
   /**
@@ -326,6 +353,26 @@ function createNotificacoes(deps) {
       const { activeSheet, rows } = await readActiveFinanceSheetRows({ fresh: true });
       const parsed = fin.parseFinanceSnapshot(rows);
       const itens = itensFinancas(parsed);
+      const totais = totaisDoMes(parsed);
+      const todosMoradores = Array.from(new Set([...Object.keys(totais), ...(feedLib.RESIDENTS || []).map(morador).filter(Boolean)]));
+
+      // Virou o mês (aba nova): o aluguel do mês anterior fechou.
+      const mesAntes = estado['financas:mesAtivo']?.valor || '';
+      if (mesAntes && mesAntes !== activeSheet) {
+        let totaisAntes = {};
+        try {
+          totaisAntes = JSON.parse(estado['financas:totais']?.valor || '{}');
+        } catch {
+          totaisAntes = {};
+        }
+        await paraCadaMorador(todosMoradores, (nome) => ({
+          titulo: `🏠 Aluguel de ${mesDaAba(mesAntes)} fechado`,
+          corpo: [totaisAntes[nome] ? `Seu total: ${dinheiro(totaisAntes[nome])}` : '', `${mesDaAba(activeSheet)} já está aberto no app.`].filter(Boolean).join(' · '),
+        }), { categoria: 'aluguel', abrir: 'Financas', tag: 'aluguel-mes', chave: '' });
+      }
+      if (mesAntes !== activeSheet) await salvarEstado(estado, 'financas:mesAtivo', activeSheet);
+      const totaisJson = JSON.stringify(totais);
+      if ((estado['financas:totais']?.valor || '') !== totaisJson) await salvarEstado(estado, 'financas:totais', totaisJson);
       const chaveMes = `financas:${activeSheet}`;
       const salvar = () => salvarEstado(estado, chaveMes, JSON.stringify(itens.map((it) => [it.id, it.linha])));
       if (!estado[chaveMes]) {
@@ -359,20 +406,32 @@ function createNotificacoes(deps) {
         const grupos = {};
         for (const it of novos) {
           const antes = sumiram[it.linha];
-          const corrigido = antes && antes.charAt(0) === (it.tipo === 'coletivo' ? 'C' : 'A') ? Number(antes.split('|')[3]) : null;
+          const letra = { coletivo: 'C', acerto: 'A', conta: 'K' }[it.tipo];
+          const corrigido = antes && antes.charAt(0) === letra ? Number(antes.split('|')[letra === 'K' ? 2 : 3]) : null;
           if (it.tipo === 'coletivo') {
             const pagou = morador(it.quem);
             const parte = it.valor / nDiv;
-            await notificar({
-              para: 'todos',
-              exceto: origem === 'app' && pagou && (!autor || morador(autor) === pagou) ? [pagou] : autor ? [autor] : [],
-              categoria: 'gastos',
-              titulo: corrigido != null ? `✏️ Gasto corrigido: ${it.oQue || 'gasto da casa'}` : `🛒 ${nomeCurto(it.quem)} · ${it.oQue || 'gasto da casa'}`,
-              corpo: corrigido != null ? `Agora ${dinheiro(it.valor)} (antes ${dinheiro(corrigido)}) · sua parte ${dinheiro(parte)}` : `${dinheiro(it.valor)} · sua parte ${dinheiro(parte)}`,
-              abrir: 'Financas',
-              tag: `gasto-${it.linha}`,
-              chave: `push:${it.id}:${it.linha}`,
-            });
+            const fora = new Set((origem === 'app' && pagou && (!autor || morador(autor) === pagou) ? [pagou] : autor ? [morador(autor)] : []).filter(Boolean));
+            const chaveBase = `push:${it.id}:${it.linha}`;
+            if (chavesEnviadas.has(chaveBase)) continue;
+            chavesEnviadas.set(chaveBase, Date.now());
+            await paraCadaMorador(todosMoradores.filter((n) => !fora.has(n)), (nome) => ({
+              titulo: corrigido != null
+                ? `✏️ Gasto coletivo corrigido · ${it.oQue || 'gasto da casa'}`
+                : `🛒 Gasto coletivo · ${it.oQue || 'gasto da casa'}`,
+              corpo: [
+                morador(nome) === pagou ? `Você pagou ${dinheiro(it.valor)}` : `${nomeCurto(it.quem)} pagou ${dinheiro(it.valor)}`,
+                corrigido != null ? `antes ${dinheiro(corrigido)}` : '',
+                `sua parte ${dinheiro(parte)}`,
+                seuTotal(totais, nome),
+              ].filter(Boolean).join(' · '),
+            }), { categoria: 'gastos', abrir: 'Financas', tag: `gasto-${it.linha}` });
+          } else if (it.tipo === 'conta') {
+            if (corrigido != null && antes && antes.charAt(0) !== 'K') continue;
+            await paraCadaMorador(todosMoradores, (nome) => ({
+              titulo: corrigido != null ? `✏️ Conta da casa corrigida · ${it.conta}` : `💡 Conta da casa nova · ${it.conta}`,
+              corpo: [dinheiro(it.valor), it.vencimento ? `vence dia ${it.vencimento}` : '', 'entra no aluguel do mês', seuTotal(totais, nome)].filter(Boolean).join(' · '),
+            }), { categoria: 'aluguel', abrir: 'Financas', tag: `conta-${it.linha}`, chave: '' });
           } else {
             const g = `${semAcento(it.paraQuem)}|${motivoDe(it.obs).toLowerCase()}`;
             (grupos[g] = grupos[g] || []).push({ ...it, corrigido });
@@ -386,7 +445,9 @@ function createNotificacoes(deps) {
               para: it.quem,
               exceto: autor && morador(autor) === morador(it.quem) ? [autor] : [],
               categoria: 'gastos',
-              titulo: it.corrigido != null ? `✏️ Acerto corrigido: você deve ${dinheiro(it.valor)}` : `🤝 Você deve ${dinheiro(it.valor)} para ${nomeCurto(credor)}`,
+              titulo: it.corrigido != null
+                ? `✏️ Acerto individual corrigido · você deve ${dinheiro(it.valor)} para ${nomeCurto(credor)}`
+                : `🤝 Acerto individual · você deve ${dinheiro(it.valor)} para ${nomeCurto(credor)}`,
               corpo: [motivo, it.corrigido != null ? `antes ${dinheiro(it.corrigido)}` : '', 'Depois de pagar, toque em Quitar no app.'].filter(Boolean).join(' · '),
               abrir: 'Financas',
               tag: `acerto-${it.linha}`,
@@ -400,8 +461,8 @@ function createNotificacoes(deps) {
             para: credor,
             exceto: autor && morador(autor) === morador(credor) ? [autor] : [],
             categoria: 'gastos',
-            titulo: `💸 ${quem} ${nomes.length > 1 ? 'te devem' : 'te deve'} ${dinheiro(total)}`,
-            corpo: motivo || 'Acerto novo na planilha',
+            titulo: `💸 Acerto individual · ${quem} ${nomes.length > 1 ? 'te devem' : 'te deve'} ${dinheiro(total)}`,
+            corpo: [motivo, nomes.length > 1 ? lista.map((x) => `${nomeCurto(x.quem)} ${dinheiro(x.valor)}`).join(', ') : ''].filter(Boolean).join(' · ') || 'Acerto novo na planilha',
             abrir: 'Financas',
             tag: `credor-${semAcento(credor)}`,
             chave: `push:credor:${lista.map((x) => `${x.id}:${x.linha}`).join(',')}`,
@@ -431,7 +492,7 @@ function createNotificacoes(deps) {
               para: 'todos',
               exceto: por ? [por] : autor ? [autor] : [],
               categoria: 'caixinha',
-              titulo: `🐷 Caixinha: ${valor < 0 ? '−' : '+'}${dinheiro(Math.abs(valor))}`,
+              titulo: valor < 0 ? `🐷 Caixinha · saída de ${dinheiro(Math.abs(valor))}` : `🐷 Caixinha · entrada de ${dinheiro(Math.abs(valor))}`,
               corpo: [desc, por ? `por ${nomeCurto(por)}` : ''].filter(Boolean).join(' · '),
               abrir: 'Inicio',
               tag: `caixinha-${i + 1}`,
@@ -470,9 +531,95 @@ function createNotificacoes(deps) {
     return { ok: true };
   }
 
+  /* ---------- Aluguel: planilha fechando e dia de pagar ----------
+   * Config (aba Config): vencimentoAluguel (dia de pagar, padrão 12) e fechamentoPlanilha
+   * (dia em que a planilha do mês fecha para lançamentos, padrão 2 dias antes do pagamento).
+   * Quem marcar "Já paguei" no app para de receber os lembretes de pagamento daquele mês.
+   */
+  function agendaAluguel(diaPagar, diaFechar) {
+    return [
+      { id: 'fecha-3', dia: diaFechar - 3, hora: 10, tipo: 'fecha' },
+      { id: 'fecha-1', dia: diaFechar - 1, hora: 19, tipo: 'fecha' },
+      { id: 'fecha-0a', dia: diaFechar, hora: 9, tipo: 'fecha' },
+      { id: 'fecha-0b', dia: diaFechar, hora: 18, tipo: 'fecha' },
+      { id: 'paga-1', dia: diaPagar - 1, hora: 19, tipo: 'paga' },
+      { id: 'paga-0a', dia: diaPagar, hora: 8, tipo: 'paga' },
+      { id: 'paga-0b', dia: diaPagar, hora: 12, tipo: 'paga' },
+      { id: 'paga-0c', dia: diaPagar, hora: 16, tipo: 'paga' },
+      { id: 'paga-0d', dia: diaPagar, hora: 20, tipo: 'paga' },
+    ].filter((x) => x.dia >= 1);
+  }
+
+  async function quemJaPagou(estado, aba) {
+    return new Set(String(estado[`aluguelPago:${aba}`]?.valor || '').split(',').filter(Boolean));
+  }
+
+  async function marcarAluguelPago({ usuario, pago = true }) {
+    const nome = morador(usuario);
+    if (!nome) throw Object.assign(new Error('Escolha seu nome no app.'), { status: 400 });
+    const { activeSheet } = await readActiveFinanceSheetRows();
+    const estado = await lerEstado();
+    const lista = await quemJaPagou(estado, activeSheet);
+    if (pago) lista.add(nome);
+    else lista.delete(nome);
+    await salvarEstado(estado, `aluguelPago:${activeSheet}`, Array.from(lista).join(','));
+    return { ok: true, mes: activeSheet, pagos: Array.from(lista), message: pago ? 'Anotado: aluguel pago. Os lembretes de pagamento param para você neste mês.' : 'Desmarcado.' };
+  }
+
+  async function statusAluguel() {
+    const { activeSheet } = await readActiveFinanceSheetRows();
+    const estado = await lerEstado();
+    return { ok: true, mes: activeSheet, pagos: Array.from(await quemJaPagou(estado, activeSheet)) };
+  }
+
+  async function lembretesAluguel(now = new Date()) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', hourCycle: 'h23' })
+      .formatToParts(now).map((x) => [x.type, x.value]));
+    const cfg = await readConfig();
+    const diaPagar = Math.min(28, Math.max(1, Number(cfg.vencimentoAluguel) || 12));
+    const diaFechar = Math.min(diaPagar, Math.max(1, Number(cfg.fechamentoPlanilha) || diaPagar - 2));
+    const { activeSheet, rows } = await readActiveFinanceSheetRows({ fresh: true });
+    const ref = fin.parseMonthSheetTitle(activeSheet);
+    if (!ref || ref.year !== Number(p.year) || ref.monthIdx !== Number(p.month) - 1) return { ok: true };
+    const hoje = Number(p.day);
+    const hora = Number(p.hour);
+    // Só o lembrete mais recente que já passou da hora (se o servidor ficou fora, não manda tudo de uma vez).
+    const devidos = agendaAluguel(diaPagar, diaFechar).filter((x) => x.dia === hoje && x.hora <= hora);
+    if (!devidos.length) return { ok: true };
+    const estado = await lerEstado();
+    const ultimo = devidos[devidos.length - 1];
+    const chave = `aluguel:${activeSheet}:${ultimo.id}`;
+    if (estado[chave]) return { ok: true };
+    for (const d of devidos) if (!estado[`aluguel:${activeSheet}:${d.id}`]) await salvarEstado(estado, `aluguel:${activeSheet}:${d.id}`, new Date().toISOString());
+    const totais = totaisDoMes(fin.parseFinanceSnapshot(rows));
+    const nomes = Array.from(new Set([...Object.keys(totais), ...(feedLib.RESIDENTS || []).map(morador).filter(Boolean)]));
+    const mes = (fin.MONTHS_PT_FULL?.[ref.monthIdx] || mesDaAba(activeSheet)).toLowerCase();
+    const pagos = await quemJaPagou(estado, activeSheet);
+    const totalTxt = (nome) => (totais[nome] ? `Seu total: ${dinheiro(totais[nome])}` : '');
+    let montar;
+    if (ultimo.tipo === 'fecha') {
+      const faltam = diaFechar - hoje;
+      const titulo = faltam === 0 ? (ultimo.hora >= 18 ? `📊 A planilha de ${mes} fecha hoje às 23h59` : `📊 A planilha de ${mes} fecha hoje`) : faltam === 1 ? `📊 A planilha de ${mes} fecha amanhã` : `📊 A planilha de ${mes} fecha em ${faltam} dias`;
+      montar = (nome) => ({ titulo, corpo: ['Lance todos os gastos, contas e acertos que faltam: depois disso o aluguel fecha.', totalTxt(nome)].filter(Boolean).join(' · ') });
+    } else {
+      const faltam = diaPagar - hoje;
+      const n = { 'paga-0a': '1/4', 'paga-0b': '2/4', 'paga-0c': '3/4', 'paga-0d': '4/4' }[ultimo.id];
+      const titulo = faltam === 1 ? `🏠 Amanhã é dia de pagar o aluguel` : ultimo.id === 'paga-0d' ? `🏠 Último lembrete: aluguel de ${mes} vence hoje` : `🏠 Hoje é dia de pagar o aluguel`;
+      montar = (nome) => (pagos.has(nome) ? null : {
+        titulo,
+        corpo: [totalTxt(nome), faltam === 1 ? `Vence amanhã, dia ${diaPagar}.` : `Vence hoje, dia ${diaPagar}${n ? ` (${n})` : ''}.`, 'Já pagou? Toque em "Já paguei" no app e os lembretes param.'].filter(Boolean).join(' · '),
+      });
+    }
+    await paraCadaMorador(nomes, montar, { categoria: 'aluguel', abrir: 'Inicio', tag: ultimo.tipo === 'fecha' ? 'aluguel-fecha' : 'aluguel-paga', ttl: 6 * 3600 });
+    return { ok: true, enviado: ultimo.id };
+  }
+
   return {
     CATEGORIAS,
     nome: nomeCurto,
+    lembretesAluguel,
+    marcarAluguelPago,
+    statusAluguel,
     vapid,
     segredoScript,
     inscrever,
