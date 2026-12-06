@@ -97,6 +97,10 @@ function abrirMenuBotTarefas() {
       .addItem('Ligar avisos de gastos', 'ligarAvisosGastos')
       .addItem('Desligar avisos de gastos', 'desligarAvisosGastos');
 
+  var avisoApp = ui.createMenu('Aviso do app novo (e-mail)')
+      .addItem('Teste: mandar só para mim', 'testeAvisoAtualizacao')
+      .addItem('Mandar para todos os moradores', 'enviarAvisoAtualizacao');
+
   var rodizio = ui.createMenu('Rodízio')
       .addItem('Pular rodízio (geral)', 'alertaAvancarRodizio')
       .addItem('Pular só o banheirão', 'alertaAvancarBanheirao');
@@ -108,6 +112,7 @@ function abrirMenuBotTarefas() {
       .addSubMenu(cobrancas)
       .addSubMenu(maquina)
       .addSubMenu(gastosMenu)
+      .addSubMenu(avisoApp)
       .addSeparator()
       .addItem('Ligar tudo automático', 'ligarTudoAutomatico')
       .addItem('Desligar tudo automático', 'desligarTudoAutomatico')

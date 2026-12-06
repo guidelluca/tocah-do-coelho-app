@@ -5,6 +5,8 @@
  * Fica no MESMO projeto do BotTocah-tarefas.gs (usa as cores e helpers de e-mail de lá).
  *   1) testeAvisoAtualizacao()  → manda só para você.
  *   2) enviarAvisoAtualizacao() → manda para todos os moradores (uma vez só).
+ * Também aparecem no menu: Bot Tarefas → Aviso do app novo.
+ * As imagens (logo, foto da galera e o celular com as notificações) vão dentro do e-mail.
  */
 
 function htmlPassosAtualizacao_(icone, titulo, passos) {
@@ -129,12 +131,33 @@ function montarHtmlAvisoAtualizacao_(nome) {
   );
 }
 
+/**
+ * Coloca as imagens DENTRO do e-mail (anexadas inline): aparecem mesmo se o Gmail bloquear imagens
+ * externas. Troca cada URL pelo cid da imagem baixada; se alguma não baixar, fica a URL mesmo.
+ */
+function comImagensDentro_(html) {
+  var fontes = { logo: LOGO_URL, galera: AVISO_FOTO_CASA_URL, celular: AVISO_CELULAR_URL };
+  var inline = {};
+  Object.keys(fontes).forEach(function (id) {
+    var url = fontes[id];
+    if (!url || html.indexOf(url) < 0) return;
+    try {
+      var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
+      if (r.getResponseCode() !== 200) return;
+      inline[id] = r.getBlob().setName(id + (/png/i.test(r.getHeaders()['Content-Type'] || '') ? '.png' : '.jpg'));
+      html = html.split('src="' + url + '"').join('src="cid:' + id + '"');
+    } catch (e) {}
+  });
+  return { html: html, inlineImages: inline };
+}
+
 var ASSUNTO_AVISO_ATUALIZACAO = '🐰 App novo da Tocah: notificações no celular (reinstale em 1 minuto)';
 
 /** Manda só para você (quem está rodando o script). */
 function testeAvisoAtualizacao() {
   var eu = Session.getActiveUser().getEmail() || (getListaMoradores(true).filter(function (m) { return normNome_(m.nome) === 'GUILHERME'; })[0] || {}).email;
-  enviarEmail_({ to: eu, subject: '[TESTE] ' + ASSUNTO_AVISO_ATUALIZACAO, htmlBody: montarHtmlAvisoAtualizacao_('GUILHERME'), push: false });
+  var m = comImagensDentro_(montarHtmlAvisoAtualizacao_('GUILHERME'));
+  enviarEmail_({ to: eu, subject: '[TESTE] ' + ASSUNTO_AVISO_ATUALIZACAO, htmlBody: m.html, inlineImages: m.inlineImages, push: false });
   try {
     SpreadsheetApp.getUi().alert('Teste enviado para ' + eu + '.');
   } catch (e) {}
@@ -154,7 +177,8 @@ function enviarAvisoAtualizacao() {
   var enviados = [];
   getListaMoradores().forEach(function (m) {
     if (!m.email) return;
-    enviarEmail_({ to: m.email, subject: ASSUNTO_AVISO_ATUALIZACAO, htmlBody: montarHtmlAvisoAtualizacao_(m.nome), push: false });
+    var mail = comImagensDentro_(montarHtmlAvisoAtualizacao_(m.nome));
+    enviarEmail_({ to: m.email, subject: ASSUNTO_AVISO_ATUALIZACAO, htmlBody: mail.html, inlineImages: mail.inlineImages, push: false });
     enviados.push(nomeCurto_(m.nome));
   });
   props.setProperty('avisoAtualizacaoPush', Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM HH:mm'));
