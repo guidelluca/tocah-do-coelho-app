@@ -264,7 +264,7 @@ function createNotificacoes(deps) {
     if (!s || !s.ativo) throw Object.assign(new Error('Este celular não está inscrito. Ative de novo.'), { status: 404, code: 'NAO_INSCRITO' });
     const v = await vapid();
     const r = await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, {
-      title: '🐰 Notificações da Tocah ligadas!',
+      title: '🐰 Notificações da República Tocah do Coelho ligadas!',
       body: `Tudo certo, ${nomeCurto(s.morador)}. É assim que os avisos da casa vão chegar.`,
       url: appUrl,
       tag: 'teste',

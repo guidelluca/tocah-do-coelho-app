@@ -66,7 +66,7 @@ export function garantirManifest() {
   add('link', { rel: 'apple-touch-icon', href: `${base}icons/apple-touch-icon.png` });
   add('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' });
   add('meta', { name: 'mobile-web-app-capable', content: 'yes' });
-  add('meta', { name: 'apple-mobile-web-app-title', content: 'Tocah' });
+  add('meta', { name: 'apple-mobile-web-app-title', content: 'República Tocah do Coelho' });
   add('meta', { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' });
 }
 

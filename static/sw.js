@@ -7,10 +7,10 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch (e) {
-    data = { title: 'Tocah', body: event.data ? event.data.text() : '' };
+    data = { title: 'República Tocah do Coelho', body: event.data ? event.data.text() : '' };
   }
   const base = self.registration.scope;
-  const title = data.title || 'Tocah';
+  const title = data.title || 'República Tocah do Coelho';
   const options = {
     body: data.body || '',
     icon: base + 'icons/icon-192.png',
