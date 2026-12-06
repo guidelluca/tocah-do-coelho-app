@@ -1720,6 +1720,11 @@ const postActions = {
     return push.teste({ endpoint: body.endpoint });
   },
 
+  /** O app avisa ao abrir (aba Aparelhos): quem tem o app, instalado ou não, e as notificações. */
+  async registrarAcesso(body) {
+    return push.registrarAcesso(body);
+  },
+
   /** Admin: manda todos os formatos de notificação (ou um grupo) só para os aparelhos dele. */
   async pushTesteFormatos(body) {
     return push.testeFormatos({ endpoint: body.endpoint, grupo: String(body.grupo || 'todos') });

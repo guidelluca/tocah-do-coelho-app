@@ -247,17 +247,29 @@ export function PushSheet({ visible, onClose, onChange }) {
 
       {!!status?.casa?.length && (
         <View style={{ marginTop: spacing.lg }}>
-          <AppText variant="overline" color="textMuted" style={{ marginBottom: spacing.xs }}>Quem recebe na casa</AppText>
+          <AppText variant="overline" color="textMuted" style={{ marginBottom: spacing.xs }}>Quem tem o app na casa</AppText>
           {status.casa.map((p) => {
             const ligado = p.aparelhos.length > 0;
+            const apps = p.apps || [];
             return (
-              <View key={p.nome} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 6 }}>
-                <Icon name={ligado ? 'bell-check-outline' : 'bell-off-outline'} size={18} color={ligado ? 'success' : 'textMuted'} />
+              <View key={p.nome} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, paddingVertical: 6 }}>
+                <Icon name={ligado ? 'bell-check-outline' : apps.length ? 'cellphone' : 'cellphone-off'} size={18} color={ligado ? 'success' : apps.length ? 'warning' : 'textMuted'} style={{ marginTop: 2 }} />
                 <View style={{ flex: 1 }}>
                   <AppText variant="bodyStrong">{displayName(p.nome)}</AppText>
-                  <AppText variant="caption" color="textMuted">
-                    {ligado ? p.aparelhos.join(' · ') : 'Ainda não ativou: não recebe nada com o app fechado'}
-                  </AppText>
+                  {apps.length ? (
+                    apps.map((a, i) => (
+                      <AppText key={i} variant="caption" color="textMuted">
+                        {[a.aparelho || 'Aparelho', a.instalado ? 'instalado na tela' : 'pelo navegador', `notificações ${a.notificacoes || '?'}`, a.ultimoAcesso ? `abriu ${formatRelativeTime(a.ultimoAcesso)}` : ''].filter(Boolean).join(' · ')}
+                      </AppText>
+                    ))
+                  ) : (
+                    <AppText variant="caption" color="textMuted">
+                      {ligado ? `Notificações: ${p.aparelhos.join(' · ')}` : 'Ainda não abriu o app desde a atualização'}
+                    </AppText>
+                  )}
+                  {!ligado && apps.length > 0 && (
+                    <AppText variant="caption" color="warning">Tem o app, mas não recebe notificações com ele fechado</AppText>
+                  )}
                 </View>
               </View>
             );

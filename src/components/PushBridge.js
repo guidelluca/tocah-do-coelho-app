@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { useResident } from '../context/ResidentContext';
 import { useMoradorToken } from '../context/MoradorPinContext';
-import { garantirManifest, pushSuportado, registrarServiceWorker, sincronizarPush, telaDaUrl } from '../services/push';
+import { garantirManifest, pushSuportado, registrarAcessoApp, registrarServiceWorker, sincronizarPush, telaDaUrl } from '../services/push';
 
 const TELAS = ['Inicio', 'Financas', 'Tarefas', 'Nilde', 'Feed'];
 
@@ -51,6 +51,7 @@ export function PushBridge({ navigationRef }) {
 
   useEffect(() => {
     if (ready && resident) sincronizarPush(resident, token);
+    if (ready && resident) setTimeout(() => registrarAcessoApp(resident), 4000);
   }, [ready, resident, token]);
 
   return null;

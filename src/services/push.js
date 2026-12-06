@@ -107,6 +107,18 @@ function nomeDoAparelho() {
   return [so, nav, instaladoNaTela() ? '(app instalado)' : ''].filter(Boolean).join(' ');
 }
 
+/** Avisa o servidor que este aparelho abriu o app (aba Aparelhos). Uma vez por abertura, sem travar nada. */
+export async function registrarAcessoApp(usuario) {
+  if (!web || !usuario) return;
+  let id = await AsyncStorage.getItem('@tocah_aparelho_id').catch(() => null);
+  if (!id) {
+    id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    await AsyncStorage.setItem('@tocah_aparelho_id', id).catch(() => {});
+  }
+  const situacao = await situacaoPush().catch(() => 'sem_suporte');
+  return postAction('registrarAcesso', { usuario, aparelhoId: id, aparelho: nomeDoAparelho(), instalado: instaladoNaTela(), situacao }).catch(() => {});
+}
+
 export const getPushStatus = async (usuario) => {
   const sub = await assinaturaAtual();
   return getAction('getPushStatus', { usuario, endpoint: sub?.endpoint || '' }, { cache: false });

@@ -16,6 +16,8 @@ const PUSH_SHEET = 'PushInscricoes';
 const PUSH_HEADER = ['id', 'morador', 'endpoint', 'p256dh', 'auth', 'preferencias', 'aparelho', 'criadoEm', 'ultimoEnvio', 'ativo'];
 const ESTADO_SHEET = 'PushEstado';
 const ESTADO_HEADER = ['chave', 'valor', 'atualizadoEm'];
+const APARELHOS_SHEET = 'Aparelhos';
+const APARELHOS_HEADER = ['id', 'morador', 'aparelho', 'instalado', 'notificacoes', 'primeiroAcesso', 'ultimoAcesso'];
 const LOG_SHEET = 'PushLog';
 const LOG_HEADER = ['quando', 'morador', 'aparelho', 'categoria', 'titulo', 'resultado', 'codigo'];
 
@@ -199,11 +201,15 @@ function createNotificacoes(deps) {
       prefs: este ? este.prefs : parsePrefs(''),
       aparelhos: lista.filter((s) => s.morador === nome).map((s) => ({ id: s.id, aparelho: s.aparelho, criadoEm: s.criadoEm, ultimoEnvio: s.ultimoEnvio, este: s.endpoint === endpoint })),
       moradoresComPush: Array.from(new Set(lista.map((s) => s.morador))).sort(),
-      casa: moradores().map((n) => {
-        const meus = lista.filter((s) => s.morador === n);
-        const ultimo = meus.map((s) => s.ultimoEnvio).filter(Boolean).sort().pop() || '';
-        return { nome: n, aparelhos: meus.map((s) => s.aparelho || 'Aparelho'), ultimoEnvio: ultimo };
-      }),
+      casa: await (async () => {
+        const apps = await lerAparelhos().catch(() => []);
+        return moradores().map((n) => {
+          const meus = lista.filter((s) => s.morador === n);
+          const ultimo = meus.map((s) => s.ultimoEnvio).filter(Boolean).sort().pop() || '';
+          const seus = apps.filter((a) => a.morador === n).sort((a, b) => String(b.ultimoAcesso).localeCompare(String(a.ultimoAcesso)));
+          return { nome: n, aparelhos: meus.map((s) => s.aparelho || 'Aparelho'), ultimoEnvio: ultimo, apps: seus };
+        });
+      })(),
     };
   }
 
@@ -331,6 +337,49 @@ function createNotificacoes(deps) {
       }
     });
     return { ok: true, total: lista.length, message: `Mandando ${lista.length} notificações de teste, uma a cada 2 s.` };
+  }
+
+  /* ---------- aparelhos com o app (aba Aparelhos) ---------- */
+
+  const SITUACOES = { ativo: 'ativadas', pode_ativar: 'não ativou', bloqueado: 'bloqueadas', ios_instalar: 'precisa instalar', sem_suporte: 'sem suporte' };
+  let aparelhosPronto = false;
+  const ultimoCheckin = new Map();
+
+  /** O app avisa ao abrir: quem, qual aparelho, se está instalado na tela e como estão as notificações. */
+  async function registrarAcesso({ usuario, aparelhoId, aparelho, instalado, situacao }) {
+    const nome = morador(usuario);
+    const id = String(aparelhoId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+    if (!nome || !id) return { ok: true };
+    const linha = [id, nome, String(aparelho || '').slice(0, 60), instalado ? 'SIM' : 'NÃO', SITUACOES[situacao] || String(situacao || '').slice(0, 30)];
+    const assinatura = linha.join('|');
+    const antes = ultimoCheckin.get(id);
+    // Mesmo aparelho e nada mudou: grava no máximo 1x por hora (poupa a cota da planilha).
+    if (antes && antes.assinatura === assinatura && Date.now() - antes.quando < 3600 * 1000) return { ok: true };
+    if (!aparelhosPronto) {
+      await ensureSheetExists(APARELHOS_SHEET, APARELHOS_HEADER);
+      aparelhosPronto = true;
+    }
+    const agora = new Date().toISOString();
+    const rows = await readRangeOrEmpty(`${APARELHOS_SHEET}!A:G`, { fresh: true });
+    const i = rows.findIndex((r, k) => k > 0 && getCell(r, 0) === id);
+    if (i > 0) {
+      await writeCells(APARELHOS_SHEET, linha.map((value, col) => ({ row: i + 1, col, value })).concat([{ row: i + 1, col: 6, value: agora }]));
+    } else {
+      await appendRow(`${APARELHOS_SHEET}!A:G`, [...linha, agora, agora]);
+    }
+    ultimoCheckin.set(id, { assinatura, quando: Date.now() });
+    return { ok: true };
+  }
+
+  async function lerAparelhos() {
+    const rows = await readRangeOrEmpty(`${APARELHOS_SHEET}!A:G`);
+    return rows.slice(1).filter((r) => getCell(r, 0)).map((r) => ({
+      morador: morador(getCell(r, 1)) || getCell(r, 1),
+      aparelho: getCell(r, 2),
+      instalado: norm(getCell(r, 3)) === 'SIM',
+      notificacoes: getCell(r, 4),
+      ultimoAcesso: getCell(r, 6),
+    }));
   }
 
   /* ---------- estado guardado (aba PushEstado) ---------- */
@@ -686,6 +735,7 @@ function createNotificacoes(deps) {
     status,
     teste,
     testeFormatos,
+    registrarAcesso,
     notificar,
     depois,
     verificarFinancas,
