@@ -2382,7 +2382,7 @@ function sendError(res, error) {
 app.get('/health', async (_, res) => {
   try {
     await readRange(String(DADOS_RANGE || 'DadosApp!A:C').trim());
-    res.json({ ok: true, service: 'tocah-sheets-proxy', sheets: { ok: true, message: 'Planilha conectada.' } });
+    res.json({ ok: true, service: 'tocah-sheets-proxy', acordadoDesde: STARTED_AT, sheets: { ok: true, message: 'Planilha conectada.' } });
   } catch (error) {
     res.json({ ok: false, service: 'tocah-sheets-proxy', sheets: { ok: false, message: `Sem conexão com a planilha: ${error?.message || 'erro desconhecido'}` } });
   }

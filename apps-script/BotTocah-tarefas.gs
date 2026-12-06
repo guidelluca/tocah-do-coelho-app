@@ -55,7 +55,9 @@ function abrirMenuBotTarefas() {
 
   var cobrancas = ui.createMenu('Cobranças (e-mail)')
       .addItem('Lembrete de multa (geral)', 'lembreteUltimoDiaTocah')
-      .addItem('Conferir entregas e avaliação agora', 'tickAvaliacaoTocah');
+      .addItem('Conferir entregas e avaliação agora', 'tickAvaliacaoTocah')
+      .addSeparator()
+      .addItem('Manter servidor sempre acordado', 'ligarServidorSempreAcordado');
 
   var umaAUma = ui.createMenu('Automações uma a uma')
       .addItem('Ligar escala semanal (seg 8h)', 'configurarEnvioAutomaticoSegunda')
@@ -1863,6 +1865,18 @@ function manterServidorAcordado_() {
   } catch (e) {}
 }
 
+/** Gatilho próprio a cada 5 min, 24h: o Render grátis dorme com 15 min sem uso, então nunca dá tempo de dormir. */
+function manterServidorAcordado() {
+  manterServidorAcordado_();
+}
+
+function ligarServidorSempreAcordado() {
+  apagarGatilhos_('manterServidorAcordado');
+  ScriptApp.newTrigger('manterServidorAcordado').timeBased().everyMinutes(5).create();
+  manterServidorAcordado_();
+  alertaSeguro_('✅ Servidor sempre acordado: o app recebe um "toque" a cada 5 minutos, 24h por dia.');
+}
+
 function tickAvaliacaoTocah() {
   var hora = Number(Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'H'));
   // De madrugada não cobra ninguém, mas mantém o servidor acordado (o Render grátis dorme após 15 min
@@ -2037,6 +2051,7 @@ var AUTOMACOES_TOCAH_ = [
   { fn: 'publicarEscalaParaApp', nome: 'Escala no app', quando: 'segunda 1h e todo dia 7h' },
   { fn: 'lembreteDomingoPendentes', nome: 'Lembrete de domingo', quando: 'domingo 18h' },
   { fn: 'lembreteMaquinaHoje', nome: 'Máquina de lavar: aviso de quem lava', quando: 'todo dia 8h' },
+  { fn: 'manterServidorAcordado', nome: 'Servidor sempre acordado', quando: 'a cada 5 min, 24h' },
 ];
 
 function apagarGatilhos_(fn) {
@@ -2059,6 +2074,8 @@ function ligarTudoAutomatico() {
   ScriptApp.newTrigger('enviarEscalaAutomaticaSegunda').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(8).inTimezone(tz).create();
   ScriptApp.newTrigger('enviarNotificacoesDiarias').timeBased().everyDays(1).atHour(8).inTimezone(tz).create();
   ScriptApp.newTrigger('tickAvaliacaoTocah').timeBased().everyMinutes(10).create();
+  apagarGatilhos_('manterServidorAcordado');
+  ScriptApp.newTrigger('manterServidorAcordado').timeBased().everyMinutes(5).create();
   ScriptApp.newTrigger('publicarEscalaParaApp').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(1).inTimezone(tz).create();
   ScriptApp.newTrigger('publicarEscalaParaApp').timeBased().everyDays(1).atHour(7).inTimezone(tz).create();
   if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'abrirMenuBotTarefas'; })) {
@@ -2077,6 +2094,7 @@ function ligarTudoAutomatico() {
   alertaSeguro_('✅ Tudo automático ligado.\n\n' +
       '• Escala da semana por e-mail: segunda 8h\n' +
       '• Lembretes diários: todo dia 8h\n' +
+      '• Servidor sempre acordado: toque a cada 5 min, 24h (o app não abre mais "dormindo")\n' +
       '• Cobrança de entrega e de avaliação: a cada 10 min (das 7h à meia-noite), só para quem ainda deve\n' +
       '• Servidor do app acordado 24h (ping a cada 10 min): o app não abre mais dormindo\n' +
       '• Escala no app: segunda 1h e todo dia 7h\n' +
