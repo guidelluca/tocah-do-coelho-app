@@ -138,6 +138,13 @@ export async function testarPush() {
   return postAction('pushTeste', { endpoint: sub.endpoint });
 }
 
+/** Admin: todos os formatos de notificação (ou um grupo: financas, aluguel, tarefas, casa) neste celular. */
+export async function testarFormatosPush(grupo = 'todos') {
+  const sub = await assinaturaAtual();
+  if (!sub) throw Object.assign(new Error('Ative as notificações neste celular primeiro.'), { code: 'NAO_INSCRITO' });
+  return postAction('pushTesteFormatos', { endpoint: sub.endpoint, grupo });
+}
+
 export async function desativarPush() {
   const sub = await assinaturaAtual();
   if (sub) {

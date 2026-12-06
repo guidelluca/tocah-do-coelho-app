@@ -5,8 +5,17 @@ import { AppText, BottomSheet, Button, Card, Icon, IconButton, useFeedback } fro
 import { useTheme } from '../theme/ThemeContext';
 import { useResident } from '../context/ResidentContext';
 import { useMoradorPin } from '../context/MoradorPinContext';
-import { ativarPush, desativarPush, ehIOS, getPushStatus, salvarPreferenciasPush, situacaoPush, testarPush } from '../services/push';
-import { displayName } from '../utils/text';
+import { ativarPush, desativarPush, ehIOS, getPushStatus, salvarPreferenciasPush, situacaoPush, testarFormatosPush, testarPush } from '../services/push';
+
+const ADMIN_PUSH = 'GUILHERME';
+const GRUPOS_TESTE = [
+  { id: 'todos', label: 'Todos os formatos', icon: 'bell-badge-outline', n: 31 },
+  { id: 'financas', label: 'Finanças', icon: 'cart-outline', n: 11 },
+  { id: 'aluguel', label: 'Aluguel', icon: 'home-outline', n: 7 },
+  { id: 'tarefas', label: 'Tarefas e lixo', icon: 'broom', n: 6 },
+  { id: 'casa', label: 'Nilde e feed', icon: 'rabbit', n: 7 },
+];
+import { displayName, sameName } from '../utils/text';
 import { formatRelativeTime } from '../utils/date';
 
 const ICONES = { gastos: 'cart-outline', caixinha: 'piggy-bank-outline', tarefas: 'broom', avaliacao: 'star-outline', maquina: 'washing-machine', nilde: 'rabbit', feed: 'message-text-outline' };
@@ -95,6 +104,18 @@ export function PushSheet({ visible, onClose, onChange }) {
       toast('Mandei uma notificação de teste. Deve chegar em segundos.', 'success');
     } catch (e) {
       toastError(e, 'Não deu para testar.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const testarFormatos = async (grupo) => {
+    setBusy(`fmt-${grupo}`);
+    try {
+      const r = await testarFormatosPush(grupo);
+      toast(r?.message || 'Mandando as notificações de teste.', 'success');
+    } catch (e) {
+      toastError(e, 'Não deu para mandar os testes.');
     } finally {
       setBusy('');
     }
@@ -199,6 +220,29 @@ export function PushSheet({ visible, onClose, onChange }) {
           )}
           <Button label={busy === 'desligar' ? 'Desligando…' : 'Desligar neste celular'} variant="ghost" icon="bell-off-outline" onPress={desligar} disabled={!!busy} />
         </>
+      )}
+
+      {ativo && sameName(resident, ADMIN_PUSH) && (
+        <View style={{ marginTop: spacing.lg }}>
+          <AppText variant="overline" color="textMuted" style={{ marginBottom: spacing.xs }}>Testes (só admin)</AppText>
+          <AppText variant="caption" color="textMuted" style={{ marginBottom: spacing.sm }}>
+            Manda cada formato de aviso, com "[teste]" na frente, só para os seus aparelhos. Feche o app ou bloqueie a tela para ver como chega.
+          </AppText>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+            {GRUPOS_TESTE.map((g) => (
+              <Button
+                key={g.id}
+                label={busy === `fmt-${g.id}` ? 'Mandando…' : `${g.label} (${g.n})`}
+                icon={g.icon}
+                size="sm"
+                variant={g.id === 'todos' ? 'primary' : 'outline'}
+                onPress={() => testarFormatos(g.id)}
+                disabled={!!busy}
+                full={g.id === 'todos'}
+              />
+            ))}
+          </View>
+        </View>
       )}
 
       {!!status?.casa?.length && (

@@ -10,6 +10,7 @@
  */
 const crypto = require('crypto');
 const webpush = require('./lib/webpush');
+const { formatosDoGrupo } = require('./lib/pushFormatos');
 
 const PUSH_SHEET = 'PushInscricoes';
 const PUSH_HEADER = ['id', 'morador', 'endpoint', 'p256dh', 'auth', 'preferencias', 'aparelho', 'criadoEm', 'ultimoEnvio', 'ativo'];
@@ -310,6 +311,26 @@ function createNotificacoes(deps) {
     if (r.gone) await writeCells(PUSH_SHEET, [{ row: s.row, col: 9, value: 'NÃO' }]);
     if (!r.ok) throw Object.assign(new Error(r.gone ? 'O celular cancelou a inscrição. Ative de novo.' : 'O serviço de notificações não aceitou agora. Tente de novo.'), { status: 502 });
     return { ok: true, message: 'Notificação de teste enviada.' };
+  }
+
+  /**
+   * Botão de teste do admin: manda cada formato de notificação (com "[teste]") para os aparelhos
+   * de quem pediu. Só o admin pode; o envio corre em segundo plano, um a cada ~2,5 s.
+   */
+  async function testeFormatos({ endpoint, grupo = 'todos', admin = 'GUILHERME', pausaMs = 2500 }) {
+    const s = await acharPorEndpoint(endpoint);
+    if (!s || !s.ativo) throw Object.assign(new Error('Ative as notificações neste celular primeiro.'), { status: 404, code: 'NAO_INSCRITO' });
+    if (morador(s.morador) !== morador(admin)) throw Object.assign(new Error('Os testes de formatos são só do admin.'), { status: 403 });
+    const lista = formatosDoGrupo(grupo);
+    if (!lista) throw Object.assign(new Error('Grupo de teste desconhecido.'), { status: 400 });
+    depois(async () => {
+      for (let i = 0; i < lista.length; i += 1) {
+        const [categoria, titulo, corpo, abrir] = lista[i];
+        await notificar({ para: s.morador, categoria, titulo: `[teste] ${titulo}`, corpo, abrir });
+        if (i < lista.length - 1) await new Promise((ok) => setTimeout(ok, pausaMs));
+      }
+    });
+    return { ok: true, total: lista.length, message: `Mandando ${lista.length} notificações de teste, uma a cada 2 s.` };
   }
 
   /* ---------- estado guardado (aba PushEstado) ---------- */
@@ -664,6 +685,7 @@ function createNotificacoes(deps) {
     cancelar,
     status,
     teste,
+    testeFormatos,
     notificar,
     depois,
     verificarFinancas,

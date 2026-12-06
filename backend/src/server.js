@@ -1720,6 +1720,11 @@ const postActions = {
     return push.teste({ endpoint: body.endpoint });
   },
 
+  /** Admin: manda todos os formatos de notificação (ou um grupo) só para os aparelhos dele. */
+  async pushTesteFormatos(body) {
+    return push.testeFormatos({ endpoint: body.endpoint, grupo: String(body.grupo || 'todos') });
+  },
+
   /** Usado pelo Apps Script (máquina de lavar, cobranças, escala). Protegido pelo segredo da aba Config. */
   async pushEnviar(body) {
     // O segredo é criado pelo Apps Script na aba Config (chave segredoScript). Confere de novo sem cache se não bater.
