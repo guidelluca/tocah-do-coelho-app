@@ -2096,7 +2096,6 @@ function ligarTudoAutomatico() {
       '• Lembretes diários: todo dia 8h\n' +
       '• Servidor sempre acordado: toque a cada 5 min, 24h (o app não abre mais "dormindo")\n' +
       '• Cobrança de entrega e de avaliação: a cada 10 min (das 7h à meia-noite), só para quem ainda deve\n' +
-      '• Servidor do app acordado 24h (ping a cada 10 min): o app não abre mais dormindo\n' +
       '• Escala no app: segunda 1h e todo dia 7h\n' +
       '• Máquina de lavar: e-mail às 8h para quem lava no dia\n' +
       '• Gastos novos (app ou planilha): e-mail para os envolvidos em até 10 min\n\n' +
