@@ -185,6 +185,16 @@ export function PushSheet({ visible, onClose, onChange }) {
         </Card>
       )}
 
+      {ativo && status?.dono && !sameName(status.dono, resident) && (
+        <Card variant="primary" style={{ marginBottom: spacing.md }}>
+          <AppText variant="bodyStrong" color="onPrimarySoft">Este celular recebe os avisos de {displayName(status.dono)}</AppText>
+          <AppText variant="caption" color="onPrimarySoft" style={{ marginTop: spacing.xs }}>
+            Você está vendo o perfil de {displayName(resident)}, mas as notificações deste aparelho continuam indo para {displayName(status.dono)}. Só passe para {displayName(resident)} se o celular for dele.
+          </AppText>
+          <Button label={busy === 'ativar' ? 'Passando…' : `Passar para ${displayName(resident)}`} variant="outline" size="sm" onPress={ativar} disabled={!!busy} style={{ marginTop: spacing.md, alignSelf: 'flex-start' }} />
+        </Card>
+      )}
+
       {ativo && (
         <>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md }}>

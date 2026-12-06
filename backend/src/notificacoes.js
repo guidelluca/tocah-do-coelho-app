@@ -198,6 +198,7 @@ function createNotificacoes(deps) {
       publicKey: v.publicKey,
       categorias: CATEGORIAS,
       inscrito: !!este,
+      dono: este ? este.morador : '',
       prefs: este ? este.prefs : parsePrefs(''),
       aparelhos: lista.filter((s) => s.morador === nome).map((s) => ({ id: s.id, aparelho: s.aparelho, criadoEm: s.criadoEm, ultimoEnvio: s.ultimoEnvio, este: s.endpoint === endpoint })),
       moradoresComPush: Array.from(new Set(lista.map((s) => s.morador))).sort(),

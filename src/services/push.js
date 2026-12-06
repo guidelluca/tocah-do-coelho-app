@@ -9,6 +9,14 @@ import { getAction, postAction } from './api';
 
 const KEY_ENDPOINT = '@tocah_push_endpoint';
 const KEY_SYNC = '@tocah_push_sync';
+// Dono das notificações deste aparelho: quem ativou. Trocar de perfil no app (ex.: o admin olhando o
+// perfil de outro morador) NÃO muda para quem vão os avisos.
+const KEY_DONO = '@tocah_push_dono';
+const KEY_APARELHO_DONO = '@tocah_aparelho_dono';
+
+export async function donoDoAparelho() {
+  return (await AsyncStorage.getItem(KEY_DONO).catch(() => null)) || '';
+}
 
 async function guardar(endpoint, usuario) {
   try {
@@ -115,6 +123,13 @@ export async function registrarAcessoApp(usuario) {
     id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
     await AsyncStorage.setItem('@tocah_aparelho_id', id).catch(() => {});
   }
+  // Só conta para o dono do aparelho (quem ativou, ou o primeiro a usar): olhar o perfil de outro não vale.
+  let dono = (await donoDoAparelho()) || (await AsyncStorage.getItem(KEY_APARELHO_DONO).catch(() => null));
+  if (!dono) {
+    dono = usuario;
+    await AsyncStorage.setItem(KEY_APARELHO_DONO, usuario).catch(() => {});
+  }
+  if (dono !== usuario) return;
   const situacao = await situacaoPush().catch(() => 'sem_suporte');
   return postAction('registrarAcesso', { usuario, aparelhoId: id, aparelho: nomeDoAparelho(), instalado: instaladoNaTela(), situacao }).catch(() => {});
 }
@@ -138,6 +153,8 @@ export async function ativarPush({ usuario, prefs, moradorToken, publicKey }) {
   }
   const res = await postAction('pushInscrever', { usuario, subscription: sub.toJSON(), prefs, aparelho: nomeDoAparelho(), moradorToken });
   await guardar(sub.endpoint, usuario);
+  await AsyncStorage.setItem(KEY_DONO, usuario).catch(() => {});
+  await AsyncStorage.setItem(KEY_APARELHO_DONO, usuario).catch(() => {});
   return res;
 }
 
@@ -167,6 +184,7 @@ export async function desativarPush() {
     await sub.unsubscribe().catch(() => {});
   }
   await AsyncStorage.removeItem(KEY_ENDPOINT).catch(() => {});
+  await AsyncStorage.removeItem(KEY_DONO).catch(() => {});
   return { ok: true };
 }
 
@@ -178,6 +196,18 @@ export async function sincronizarPush(usuario, moradorToken) {
   if (!pushSuportado() || !usuario || Notification.permission !== 'granted') return;
   const sub = await assinaturaAtual();
   if (!sub) return;
+  let dono = await donoDoAparelho();
+  if (!dono) {
+    // Aparelho ativado antes desta versão: o dono é quem está na planilha para este aparelho.
+    try {
+      const st = await getAction('getPushStatus', { usuario, endpoint: sub.endpoint }, { cache: false });
+      dono = st?.dono || usuario;
+    } catch {
+      return;
+    }
+    await AsyncStorage.setItem(KEY_DONO, dono).catch(() => {});
+  }
+  if (dono !== usuario) return; // está vendo o perfil de outra pessoa: os avisos continuam indo para o dono
   const endpoint = await AsyncStorage.getItem(KEY_ENDPOINT).catch(() => null);
   const sync = await AsyncStorage.getItem(KEY_SYNC).catch(() => null);
   const [quem, quando] = String(sync || '').split('|');

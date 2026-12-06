@@ -50,8 +50,9 @@ export function PushBridge({ navigationRef }) {
   }, [navigationRef]);
 
   useEffect(() => {
-    if (ready && resident) sincronizarPush(resident, token);
-    if (ready && resident) setTimeout(() => registrarAcessoApp(resident), 4000);
+    if (!ready || !resident) return;
+    // Primeiro descobre de quem é o aparelho (sincronizar), depois registra o acesso.
+    Promise.resolve(sincronizarPush(resident, token)).catch(() => {}).then(() => setTimeout(() => registrarAcessoApp(resident), 3000));
   }, [ready, resident, token]);
 
   return null;
