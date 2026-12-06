@@ -99,7 +99,10 @@ function chaveParaBytes(b64) {
 
 function nomeDoAparelho() {
   const ua = navigator.userAgent || '';
-  const so = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'Navegador';
+  // iPhone/iPad no modo "site para computador" se apresenta como Mac: a tela de toque denuncia.
+  const macComToque = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+  const telaPequena = Math.min(window.screen?.width || 0, window.screen?.height || 0) < 600;
+  const so = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : macComToque ? (telaPequena ? 'iPhone' : 'iPad') : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'Navegador';
   const nav = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
   return [so, nav, instaladoNaTela() ? '(app instalado)' : ''].filter(Boolean).join(' ');
 }
