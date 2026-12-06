@@ -2385,7 +2385,24 @@ app.use((req, res, next) => {
   return next();
 });
 
+function emailDaContaServico() {
+  try {
+    return JSON.parse(GOOGLE_SERVICE_ACCOUNT_JSON || '{}').client_email || '';
+  } catch {
+    return '';
+  }
+}
+
 function sendError(res, error) {
+  // Aba protegida na planilha: explica em português o que liberar.
+  if (/protected cell or object/i.test(String(error?.message || ''))) {
+    const email = emailDaContaServico();
+    return res.status(403).json({
+      ok: false,
+      code: 'ABA_PROTEGIDA',
+      message: `A aba está protegida na planilha e o app não tem permissão para escrever nela. Na planilha: Dados → Proteger páginas e intervalos → abra a proteção da aba → adicione ${email || 'a conta do app (…@…iam.gserviceaccount.com)'} como editor (ou remova a proteção). O lançamento ficou guardado no app: depois é só tocar em Tentar de novo.`,
+    });
+  }
   const status = error instanceof HttpError ? error.status : 500;
   return res.status(status).json({ ok: false, message: error?.message || 'Erro inesperado.', ...(error?.extra || {}) });
 }
