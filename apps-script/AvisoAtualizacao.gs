@@ -185,3 +185,68 @@ function enviarAvisoAtualizacao() {
   registrarLog('Aviso do app novo', 'Enviado para ' + enviados.join(', '));
   if (ui) ui.alert('✅ Aviso enviado para ' + enviados.join(', ') + '.');
 }
+
+/* ---------- E-mail curto: reinstalar o app (correção do toque deslocado no iPhone) ---------- */
+
+var ASSUNTO_REINSTALAR = '🐰 App da Tocah: reinstale para pegar a versão corrigida';
+
+function montarHtmlReinstalar_() {
+  var ff = htmlEmailFontStack();
+  var link = APP_URL || 'https://guidelluca.github.io/tocah-do-coelho-app/';
+  var botao = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 12px;border-collapse:separate;"><tr>' +
+      '<td align="center" style="border-radius:16px;background-color:' + TOCAH_COR.primary + ';">' +
+      '<a href="' + link + '" style="display:block;padding:15px 18px;font-family:' + ff +
+      ';font-size:15px;font-weight:900;color:#FFFFFF;text-decoration:none;border-radius:16px;">Abrir o app no Safari 🐰</a></td></tr></table>\n';
+  var oQueRolou = htmlEmailCard_(
+      '<div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:' + TOCAH_COR.textSubtle + ';margin:0 0 8px;">O que rolou</div>' +
+      '<div style="font-family:' + ff + ';font-size:14px;font-weight:600;line-height:1.55;color:' + TOCAH_COR.text + ';">' +
+      'No iPhone com o app na Tela de Início, os toques ficaram deslocados: você tocava num lugar e o app entendia o de cima ' +
+      '(ex.: escolhia seu nome e abria o de outro morador). <b>Já está corrigido</b>, só falta reinstalar o ícone.</div>');
+  var iphone = htmlPassosAtualizacao_('📱', 'iPhone: reinstale em 1 minuto', [
+    'Segure o ícone do coelho → <b>Remover app</b> → <b>Remover da Tela de Início</b>.',
+    'Abra o link no <b>Safari</b> (botão aqui embaixo).',
+    '<b>Compartilhar</b> → <b>Adicionar à Tela de Início</b> → <b>Adicionar</b>.',
+    'Abra pelo ícone novo, escolha seu nome e ative as notificações.',
+  ]);
+  var android = htmlEmailCard_(
+      '<div style="font-family:' + ff + ';font-size:14px;font-weight:600;line-height:1.55;color:' + TOCAH_COR.textMuted + ';">' +
+      '<b style="color:' + TOCAH_COR.text + ';">🤖 Android:</b> não teve o problema, não precisa fazer nada. ' +
+      '<b style="color:' + TOCAH_COR.text + ';">Nada se perde:</b> os dados ficam na planilha.</div>');
+  return (
+      htmlEmailDocOpen('Já corrigimos o toque deslocado no iPhone. Reinstale o ícone do app em 1 minuto.') +
+      htmlEmailHeroRoxo('Reinstale o app da casa', '🔧 Corrigido! Quem usa iPhone só precisa reinstalar o ícone.', true, 'República Tocah do Coelho') +
+      htmlEmailCorpoAbre() +
+      '<tr><td>' + oQueRolou + '</td></tr>\n' +
+      '<tr><td>' + iphone + '</td></tr>\n' +
+      '<tr><td>' + botao + '</td></tr>\n' +
+      '<tr><td>' + android + '</td></tr>\n' +
+      htmlEmailCorpoFecha() +
+      '<tr><td align="center" style="padding:10px 16px 0;font-family:' + ff + ';">' +
+      '<div style="font-size:11px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:' + TOCAH_COR.textSubtle + ';">🐰 República Tocah do Coelho</div>' +
+      '<div style="margin-top:6px;font-size:12px;font-weight:600;color:' + TOCAH_COR.textSubtle + ';">' + link.replace(/^https:\/\//, '') + '</div></td></tr>\n' +
+      htmlEmailDocClose()
+  );
+}
+
+function testeAvisoReinstalar() {
+  var eu = Session.getActiveUser().getEmail() || (getListaMoradores(true).filter(function (m) { return normNome_(m.nome) === 'GUILHERME'; })[0] || {}).email;
+  var m = comImagensDentro_(montarHtmlReinstalar_());
+  enviarEmail_({ to: eu, subject: '[TESTE] ' + ASSUNTO_REINSTALAR, htmlBody: m.html, inlineImages: m.inlineImages, push: false });
+  try {
+    SpreadsheetApp.getUi().alert('Teste enviado para ' + eu + '.');
+  } catch (e) {}
+}
+
+function enviarAvisoReinstalar() {
+  var enviados = [];
+  getListaMoradores().forEach(function (m) {
+    if (!m.email) return;
+    var mail = comImagensDentro_(montarHtmlReinstalar_());
+    enviarEmail_({ to: m.email, subject: ASSUNTO_REINSTALAR, htmlBody: mail.html, inlineImages: mail.inlineImages, push: false });
+    enviados.push(nomeCurto_(m.nome));
+  });
+  registrarLog('Aviso reinstalar app', 'Enviado para ' + enviados.join(', '));
+  try {
+    SpreadsheetApp.getUi().alert('✅ Enviado para ' + enviados.join(', ') + '.');
+  } catch (e) {}
+}

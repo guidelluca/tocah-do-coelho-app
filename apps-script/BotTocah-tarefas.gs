@@ -99,7 +99,10 @@ function abrirMenuBotTarefas() {
 
   var avisoApp = ui.createMenu('Aviso do app novo (e-mail)')
       .addItem('Teste: mandar só para mim', 'testeAvisoAtualizacao')
-      .addItem('Mandar para todos os moradores', 'enviarAvisoAtualizacao');
+      .addItem('Mandar para todos os moradores', 'enviarAvisoAtualizacao')
+      .addSeparator()
+      .addItem('Reinstalar (correção do iPhone): teste só para mim', 'testeAvisoReinstalar')
+      .addItem('Reinstalar (correção do iPhone): mandar para todos', 'enviarAvisoReinstalar');
 
   var rodizio = ui.createMenu('Rodízio')
       .addItem('Pular rodízio (geral)', 'alertaAvancarRodizio')
