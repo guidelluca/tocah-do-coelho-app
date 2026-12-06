@@ -110,7 +110,16 @@ function abrirMenuBotTarefas() {
       .addItem('Pular rodízio (geral)', 'alertaAvancarRodizio')
       .addItem('Pular só o banheirão', 'alertaAvancarBanheirao');
 
+  var testesPush = ui.createMenu('🧪 Testes de notificação (só Guilherme)')
+      .addItem('Mandar TODOS os formatos', 'testeTodasNotificacoes')
+      .addSeparator()
+      .addItem('Só finanças (gastos, acertos, contas, caixinha)', 'testeNotificacoesFinancas')
+      .addItem('Só aluguel (planilha fechando, pagar, mês fechado)', 'testeNotificacoesAluguel')
+      .addItem('Só tarefas (tarefa, lixo, máquina, escala)', 'testeNotificacoesTarefas')
+      .addItem('Só casa (Nilde e feed)', 'testeNotificacoesCasa');
+
   ui.createMenu('Bot Tarefas')
+      .addSubMenu(testesPush)
       .addSubMenu(escala)
       .addSubMenu(apresentacao)
       .addSubMenu(banheirao)
@@ -3412,4 +3421,98 @@ function ligarAvisosGastos() {
 function desligarAvisosGastos() {
   PropertiesService.getScriptProperties().setProperty(CHAVE_AVISOS_GASTOS, 'nao');
   alertaSeguro_('Avisos de gastos desligados.');
+}
+
+
+/* =====================================================================
+ * TESTES DE NOTIFICAÇÃO · manda cada formato só para o Guilherme
+ * (mesmos textos que o servidor e o script mandam de verdade, com valores de exemplo)
+ * ===================================================================== */
+
+var TESTE_PUSH_PARA_ = ['GUILHERME'];
+
+function formatosPushFinancas_() {
+  return [
+    ['gastos', '🛒 Gasto coletivo · mercado', 'Allan pagou R$ 150,00 · sua parte R$ 30,00 · seu aluguel do mês agora: R$ 1.604,00', 'Financas'],
+    ['gastos', '✏️ Gasto coletivo corrigido · mercado', 'Allan pagou R$ 120,00 · antes R$ 150,00 · sua parte R$ 24,00 · seu aluguel do mês agora: R$ 1.598,00', 'Financas'],
+    ['gastos', '🤝 Acerto individual · você deve R$ 25,00 para Allan', 'uber · Depois de pagar, toque em Quitar no app.', 'Financas'],
+    ['gastos', '💸 Acerto individual · Allan te deve R$ 25,00', 'uber', 'Financas'],
+    ['gastos', '💸 Acerto individual · 2 pessoas te devem R$ 40,00', 'pizza · Ramon R$ 20,00, Gustavo R$ 20,00', 'Financas'],
+    ['gastos', '✏️ Acerto individual corrigido · você deve R$ 30,00 para Allan', 'uber · antes R$ 25,00 · Depois de pagar, toque em Quitar no app.', 'Financas'],
+    ['gastos', '✅ Acerto individual quitado · R$ 25,00', 'Allan → Guilherme · uber · marcado por Allan', 'Financas'],
+    ['gastos', '💡 Conta da casa nova · luz', 'R$ 651,84 · vence dia 15 · entra no aluguel do mês · seu aluguel do mês agora: R$ 1.574,00', 'Financas'],
+    ['aluguel', '💡 Conta da casa paga · luz', 'R$ 651,84 · marcada por Allan', 'Financas'],
+    ['caixinha', '🐷 Caixinha · entrada de R$ 50,00', 'multa da louça · por Ramon', 'Financas'],
+    ['caixinha', '🐷 Caixinha · saída de R$ 32,90', 'produto de limpeza · por Allan', 'Financas'],
+  ];
+}
+
+function formatosPushAluguel_() {
+  return [
+    ['aluguel', '📊 A planilha de dezembro fecha em 3 dias', 'Lance todos os gastos, contas e acertos que faltam: depois disso o aluguel fecha. · seu aluguel do mês agora: R$ 1.574,00', 'Financas'],
+    ['aluguel', '📊 A planilha de dezembro fecha amanhã', 'Lance todos os gastos, contas e acertos que faltam: depois disso o aluguel fecha. · seu aluguel do mês agora: R$ 1.574,00', 'Financas'],
+    ['aluguel', '📊 A planilha de dezembro fecha hoje às 23h59', 'Lance todos os gastos, contas e acertos que faltam: depois disso o aluguel fecha. · seu aluguel do mês agora: R$ 1.574,00', 'Financas'],
+    ['aluguel', '🏠 Aluguel de novembro fechado', 'Seu total: R$ 1.574,00 · dezembro já está aberto no app.', 'Financas'],
+    ['aluguel', '🏠 Amanhã é dia de pagar o aluguel', 'seu aluguel do mês agora: R$ 1.574,00 · Vence amanhã, dia 12. · Já pagou? Toque em "Já paguei" no app e os lembretes param.', 'Inicio'],
+    ['aluguel', '🏠 Hoje é dia de pagar o aluguel', 'seu aluguel do mês agora: R$ 1.574,00 · Vence hoje, dia 12 (1/4). · Já pagou? Toque em "Já paguei" no app e os lembretes param.', 'Inicio'],
+    ['aluguel', '🏠 Último lembrete: aluguel de dezembro vence hoje', 'seu aluguel do mês agora: R$ 1.574,00 · Vence hoje, dia 12 (4/4). · Já pagou? Toque em "Já paguei" no app e os lembretes param.', 'Inicio'],
+  ];
+}
+
+function formatosPushTarefas_() {
+  var cozinha = pushDoLembrete_({ area: 'COZINHA' });
+  var lixo = pushDoLembrete_({ area: 'LIXO' });
+  var lixoJunto = pushDoLembrete_({ area: 'QUINTAL + LIXO' });
+  return [
+    ['tarefas', cozinha.titulo, cozinha.corpo, 'Tarefas'],
+    ['tarefas', lixo.titulo, lixo.corpo, 'Tarefas'],
+    ['tarefas', lixoJunto.titulo, lixoJunto.corpo, 'Tarefas'],
+    ['maquina', '🧺 Hoje é seu dia de lavar roupa', 'Toque para ver a escala da máquina.', 'Inicio'],
+    ['maquina', '🧽 Hoje é dia de lavar os panos da casa', 'Toque para ver a escala da máquina.', 'Inicio'],
+    ['tarefas', '📋 Escala Tocah · tarefas da semana', 'Toque para ver no app.', 'Tarefas'],
+  ];
+}
+
+function formatosPushCasa_() {
+  return [
+    ['nilde', '🐰 A Nilde ainda não comeu de manhã', 'Ninguém marcou o feno da manhã. Quem estiver em casa dá uma força?', 'Nilde'],
+    ['nilde', '🐰 Feno da tarde da Nilde', 'Ninguém marcou o feno da tarde ainda.', 'Nilde'],
+    ['nilde', '🐰 Ração da noite da Nilde', 'Ninguém marcou a ração da noite ainda.', 'Nilde'],
+    ['feed', '🐰 Allan deu feno pra Nilde', 'Manhã', 'Feed'],
+    ['feed', '📣 Ramon postou no feed', 'Alguém viu meu carregador?', 'Feed'],
+    ['feed', '💬 Gustavo respondeu você', 'tá na sala', 'Feed'],
+    ['feed', '❤️ Felipe curtiu seu post', 'Alguém viu meu carregador?', 'Feed'],
+  ];
+}
+
+/** Manda a lista, uma por vez, com pausa (para cada uma aparecer separada no celular). */
+function mandarTestesPush_(nome, lista) {
+  var ok = 0;
+  var falhas = [];
+  lista.forEach(function (f, i) {
+    if (pushApp_(TESTE_PUSH_PARA_, f[0], '[teste] ' + f[1], f[2], f[3], '')) ok += 1;
+    else falhas.push(f[1]);
+    if (i < lista.length - 1) Utilities.sleep(2500);
+  });
+  registrarLog('Teste de notificações', nome + ': ' + ok + '/' + lista.length + ' aceitas pelo servidor' + (falhas.length ? ' · falharam: ' + falhas.join(' | ') : ''));
+  return { ok: ok, total: lista.length, falhas: falhas };
+}
+
+function avisoTestePush_(r) {
+  alertaSeguro_(
+    (r.falhas.length ? '⚠️ ' : '✅ ') + r.ok + ' de ' + r.total + ' notificações aceitas pelo servidor.\n\n' +
+    'Elas vão para os aparelhos do Guilherme que ativaram notificações (veja a aba PushLog: "entregue ao serviço" = a Apple/Google aceitaram).' +
+    (r.falhas.length ? '\n\nFalharam: ' + r.falhas.join('\n') + '\n\nConfira se o servidor está no ar e se a aba Config tem a chave segredoScript.' : '')
+  );
+}
+
+function testeNotificacoesFinancas() { avisoTestePush_(mandarTestesPush_('Finanças', formatosPushFinancas_())); }
+function testeNotificacoesAluguel() { avisoTestePush_(mandarTestesPush_('Aluguel', formatosPushAluguel_())); }
+function testeNotificacoesTarefas() { avisoTestePush_(mandarTestesPush_('Tarefas', formatosPushTarefas_())); }
+function testeNotificacoesCasa() { avisoTestePush_(mandarTestesPush_('Casa', formatosPushCasa_())); }
+
+function testeTodasNotificacoes() {
+  manterServidorAcordado_(); // acorda o servidor antes da sequência
+  var lista = [].concat(formatosPushFinancas_(), formatosPushAluguel_(), formatosPushTarefas_(), formatosPushCasa_());
+  avisoTestePush_(mandarTestesPush_('Todos os formatos', lista));
 }
