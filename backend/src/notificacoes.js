@@ -10,6 +10,7 @@
  */
 const crypto = require('crypto');
 const webpush = require('./lib/webpush');
+const { tituloDoGasto } = require('./lib/finance');
 const { formatosDoGrupo } = require('./lib/pushFormatos');
 
 const PUSH_SHEET = 'PushInscricoes';
@@ -525,8 +526,8 @@ function createNotificacoes(deps) {
             chavesEnviadas.set(chaveBase, Date.now());
             await paraCadaMorador(todosMoradores.filter((n) => !fora.has(n)), (nome) => ({
               titulo: corrigido != null
-                ? `✏️ Gasto coletivo corrigido · ${it.oQue || 'gasto da casa'}`
-                : `🛒 Gasto coletivo · ${it.oQue || 'gasto da casa'}`,
+                ? `✏️ Gasto coletivo corrigido · ${tituloDoGasto(it.oQue, it.obs) || 'gasto da casa'}`
+                : `🛒 Gasto coletivo · ${tituloDoGasto(it.oQue, it.obs) || 'gasto da casa'}`,
               corpo: [
                 morador(nome) === pagou ? `Você pagou ${dinheiro(it.valor)}` : `${nomeCurto(it.quem)} pagou ${dinheiro(it.valor)}`,
                 corrigido != null ? `antes ${dinheiro(corrigido)}` : '',

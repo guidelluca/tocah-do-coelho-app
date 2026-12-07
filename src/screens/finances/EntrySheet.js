@@ -7,6 +7,7 @@ import { isConflict, updateCollectiveExpense, updateFinanceEntry } from '../../s
 import { enqueue } from '../../data/outbox';
 import { invalidateResources } from '../../data/store';
 import { brl, formatMoneyInput, moneyInputFromValue, toNumber, toSheetMoney } from '../../utils/money';
+import { CATEGORIAS_GASTO, lerGasto, obsDoGasto } from '../../utils/gastos';
 import { autoObs, displayName, isLinkedToCollective, norm, sameName, userObs } from '../../utils/text';
 
 /** Divide em centavos igual ao backend (o primeiro fica com o centavo que sobra). */
@@ -85,8 +86,8 @@ export function EntrySheet({ open, kind, item, activeSheet, onClose, moradores =
       setForm({ payer: resident, oQue: '', valor: '', obs: '', devedores: [], incluirPagador: true });
     } else if (kind === 'coletivo') {
       setForm(editing
-        ? { payer: item.quem, oQue: item.oQue, valor: moneyInputFromValue(item.quanto), obs: userObs(item.obs) }
-        : { payer: resident, oQue: '', valor: '', obs: '' });
+        ? (({ categoria, produto, obs }) => ({ payer: item.quem, categoria, oQue: produto, valor: moneyInputFromValue(item.quanto), obs }))(lerGasto(item))
+        : { payer: resident, categoria: '', oQue: '', valor: '', obs: '' });
     } else if (kind === 'acerto') {
       setForm(editing
         ? { quem: item.quem, paraQuem: item.paraQuem, valor: moneyInputFromValue(item.deveQuanto), obs: item.obs }
@@ -107,7 +108,9 @@ export function EntrySheet({ open, kind, item, activeSheet, onClose, moradores =
   const validate = () => {
     const e = {};
     if (kind === 'coletivo' || kind === 'divisao') {
-      if (!String(form.oQue || '').trim()) e.oQue = 'O que foi comprado?';
+      if (kind === 'coletivo' && !form.categoria) e.categoria = 'Escolha a categoria.';
+      // Na planilha há gastos só com a categoria (ex.: "Gás"): ao editar, o nome do produto continua opcional.
+      if (!String(form.oQue || '').trim() && !(kind === 'coletivo' && editing)) e.oQue = 'O que foi comprado?';
       if (!total) e.valor = 'Informe o valor.';
       if (kind === 'divisao' && !debtors.length) e.devedores = 'Escolha com quem dividir.';
     } else if (kind === 'acerto') {
@@ -136,7 +139,7 @@ export function EntrySheet({ open, kind, item, activeSheet, onClose, moradores =
       };
       if (kind === 'coletivo' && !editing) {
         res = await viaFila(
-          { action: 'addFinanceEntry', body: { entryType: 'gasto_coletivo', usuario: form.payer, payload: { quem: form.payer, oQue: form.oQue.trim(), quanto: toSheetMoney(form.valor), obs: form.obs.trim() } }, tipo: 'gasto', titulo: `${form.oQue.trim()} · pago por ${displayName(form.payer)}`, valor: toSheetMoney(form.valor) },
+          { action: 'addFinanceEntry', body: { entryType: 'gasto_coletivo', usuario: form.payer, payload: { quem: form.payer, oQue: form.categoria, quanto: toSheetMoney(form.valor), obs: obsDoGasto(form.oQue, form.obs) } }, tipo: 'gasto', titulo: `${form.oQue.trim()} · pago por ${displayName(form.payer)}`, valor: toSheetMoney(form.valor) },
           'Gasto da casa lançado em Gastos coletivos.'
         );
       } else if (kind === 'divisao') {
@@ -150,8 +153,9 @@ export function EntrySheet({ open, kind, item, activeSheet, onClose, moradores =
           `${debtors.length} acerto(s) lançado(s) para ${displayName(form.payer)}.`
         );
       } else if (kind === 'coletivo') {
-        const payload = { quem: form.payer, oQue: form.oQue.trim(), quanto: toSheetMoney(form.valor) };
-        if (norm(form.obs) !== norm(userObs(item.obs))) payload.obs = form.obs.trim();
+        const payload = { quem: form.payer, oQue: form.categoria, quanto: toSheetMoney(form.valor) };
+        const novaObs = obsDoGasto(form.oQue, form.obs);
+        if (novaObs !== userObs(item.obs)) payload.obs = novaObs;
         res = await updateCollectiveExpense({ rowIndex: item.rowIndex, expected: { quem: item.quem, quanto: item.quanto, oQue: item.oQue }, payload, expectedSheet: activeSheet });
       } else if (kind === 'acerto' && !editing) {
         res = await viaFila(
@@ -196,7 +200,16 @@ export function EntrySheet({ open, kind, item, activeSheet, onClose, moradores =
       {kind === 'coletivo' && (
         <>
           <PeoplePicker label="Quem pagou" value={form.payer} onChange={(payer) => set({ payer })} />
-          <TextField label="O que foi" value={form.oQue} onChangeText={(oQue) => set({ oQue })} placeholder="Ex.: mercado, gás, produtos de limpeza" error={errors.oQue} />
+          <TextField label="O que foi" value={form.oQue} onChangeText={(oQue) => set({ oQue })} placeholder="Ex.: detergente, ração da Nilde" error={errors.oQue} />
+          <View style={{ marginBottom: spacing.md }}>
+            <AppText variant="captionStrong" color="textMuted">Categoria</AppText>
+            <View style={[styles.wrap, { gap: spacing.sm, marginTop: spacing.xs }]}>
+              {CATEGORIAS_GASTO.map((c) => (
+                <Chip key={c} label={c} selected={form.categoria === c} onPress={() => set({ categoria: c })} />
+              ))}
+            </View>
+            {!!errors.categoria && <AppText variant="caption" color="danger" style={{ marginTop: spacing.xs }}>{errors.categoria}</AppText>}
+          </View>
           {valorField('Valor total')}
           <Card variant="primary" padding="md" style={{ marginBottom: spacing.md }}>
             <View style={styles.rowStart}>

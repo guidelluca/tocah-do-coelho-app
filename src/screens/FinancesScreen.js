@@ -15,6 +15,7 @@ import { useResource } from '../data/store';
 import { dueInfo } from '../utils/date';
 import { brl, toNumber } from '../utils/money';
 import { autoObs, displayName, isLinkedToCollective, norm, sameName, userObs } from '../utils/text';
+import { categoriaDoGasto, lerGasto, tituloDoGasto } from '../utils/gastos';
 import { EntrySheet } from './finances/EntrySheet';
 
 const SPECIAL_CONTAS = ['TOTAL', 'MORADORES'];
@@ -109,7 +110,7 @@ export function FinancesScreen() {
     const linked = kind === 'coletivo' && isLinkedToCollective(item.obs);
     const labels = {
       conta: { title: `Excluir “${item.conta}”?`, message: 'A linha some da aba do mês na planilha.' },
-      coletivo: { title: `Excluir “${item.oQue}”?`, message: linked ? 'Os acertos gerados por este gasto também serão apagados.' : 'A linha sai de Gastos coletivos na aba do mês.' },
+      coletivo: { title: `Excluir “${tituloDoGasto(item)}”?`, message: linked ? 'Os acertos gerados por este gasto também serão apagados.' : 'A linha sai de Gastos coletivos na aba do mês.' },
       acerto: { title: 'Excluir acerto?', message: `${displayName(item.quem)} deve ${brl(item.deveQuanto)} a ${displayName(item.paraQuem)}. Se já foi pago, prefira “Quitar” (guarda histórico).` },
     }[kind];
     if (!(await confirm({ ...labels, confirmLabel: 'Excluir', destructive: true, icon: 'trash-can-outline' }))) return;
@@ -307,8 +308,8 @@ export function FinancesScreen() {
                   <ListRow
                     onPress={readOnly ? undefined : () => setActionsFor({ kind: 'coletivo', item: g })}
                     left={<Avatar name={g.quem} size={40} />}
-                    title={g.oQue || 'Gasto'}
-                    subtitle={[`Pago por ${displayName(g.quem)}`, userObs(g.obs), autoObs(g.obs)].filter(Boolean).join(' · ')}
+                    title={tituloDoGasto(g)}
+                    subtitle={[`Pago por ${displayName(g.quem)}`, lerGasto(g).produto && categoriaDoGasto(g), lerGasto(g).obs, autoObs(g.obs)].filter(Boolean).join(' · ')}
                     right={<MoneyText value={g.quanto} />}
                   />
                   {i < arr.length - 1 && <Divider />}
@@ -375,7 +376,7 @@ export function FinancesScreen() {
       <BottomSheet
         visible={!!actionsFor}
         onClose={() => setActionsFor(null)}
-        title={actionsFor?.kind === 'conta' ? actionsFor.item.conta : actionsFor?.kind === 'coletivo' ? actionsFor.item.oQue : actionsFor ? `${displayName(actionsFor.item.quem)} → ${displayName(actionsFor.item.paraQuem)}` : ''}
+        title={actionsFor?.kind === 'conta' ? actionsFor.item.conta : actionsFor?.kind === 'coletivo' ? tituloDoGasto(actionsFor.item) : actionsFor ? `${displayName(actionsFor.item.quem)} → ${displayName(actionsFor.item.paraQuem)}` : ''}
         subtitle={actionsFor ? brl(actionsFor.item.valor ?? actionsFor.item.quanto ?? actionsFor.item.deveQuanto) : ''}
       >
         {actionsFor?.kind === 'acerto' && (

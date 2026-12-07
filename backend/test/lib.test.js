@@ -117,3 +117,10 @@ test('escala publicada pelo Apps Script (aba EscalaApp)', () => {
   assert.ok(feed.isBanheiraoTask(list[1].tarefa));
   assert.equal(list[0].tarefa, 'Quintal + Coelha Nilde 🐰');
 });
+
+test('tituloDoGasto mostra o produto quando "O QUE" é categoria', () => {
+  const { tituloDoGasto } = require('../src/lib/finance');
+  assert.equal(tituloDoGasto('Outros', 'Ração nilde · Petz'), 'Ração nilde');
+  assert.equal(tituloDoGasto('Gás', ''), 'Gás');
+  assert.equal(tituloDoGasto('detergente', 'mercado'), 'detergente');
+});

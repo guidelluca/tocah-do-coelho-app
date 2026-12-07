@@ -308,6 +308,14 @@ function mergeLegacyObs(newUserObs, currentObs) {
   return [stripAutoObs(newUserObs), ...autoObsParts(currentObs)].filter(Boolean).join(' | ');
 }
 
+/** Nome do gasto para avisos: o app grava a categoria em "O QUE" e "produto · observação" na obs. */
+const CATEGORIAS_GASTO = ['Produto de limpeza', 'Gás', 'Conserto', 'Papel Hig', 'Comida', 'Outros'];
+function tituloDoGasto(oQue, obs) {
+  const texto = String(oQue || '').trim();
+  if (!CATEGORIAS_GASTO.some((c) => norm(c) === norm(texto))) return texto;
+  return stripAutoObs(obs).split(' · ')[0].trim() || texto;
+}
+
 function collectiveObs(userObs, devedores, payer, shares, incluirPagador, refId) {
   const per = shares.length ? shares[0].valor : 0;
   const quem = incluirPagador ? `${devedores.join(', ')} + ${payer}` : `${devedores.join(', ')} → ${payer}`;
@@ -376,6 +384,7 @@ function pickBlockFields(block, payload = {}) {
 }
 
 module.exports = {
+  tituloDoGasto,
   MONTHS_PT,
   MONTHS_PT_FULL,
   FINANCE_BLOCKS,
