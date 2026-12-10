@@ -80,3 +80,16 @@ test('comprovante da casa: pagamento à imobiliária, aporte na caixinha e alugu
   assert.equal(p.comprovante, null);
   assert.equal(p.sugestao.valor, 2500);
 });
+
+test('comprovante automático no dia 15 (uma vez só, sem duplicar a entrada da caixinha)', async () => {
+  const { rec, sheets } = montar();
+  sheets.Caixinha.push(['15/12', 'entrada dezembro', 300, '']);
+  assert.equal((await rec.automatico(new Date('2026-12-14T15:00:00Z'))).pulado, 'fora do dia');
+  assert.equal((await rec.automatico(new Date('2026-12-15T10:00:00Z'))).pulado, 'fora do dia'); // 7h em SP
+  const r = await rec.automatico(new Date('2026-12-15T13:00:00Z'));
+  assert.equal(r.comprovante.numero, '2026-12');
+  assert.equal(r.comprovante.caixinhaAdicionado, 300);
+  assert.equal(r.comprovante.caixinhaNovo, 1425.16); // já estava no saldo
+  assert.equal(sheets.Caixinha.filter((l) => l[1] === 'entrada dezembro').length, 1);
+  assert.equal((await rec.automatico(new Date('2026-12-15T16:00:00Z'))).pulado, 'já emitido');
+});

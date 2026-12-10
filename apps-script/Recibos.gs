@@ -438,9 +438,11 @@ function enviarComprovantesPendentes_() {
     if (String(linha[compCol_('email')]).toUpperCase() !== 'PENDENTE' || String(linha[compCol_('status')]).toUpperCase() === 'CANCELADO') return;
     var c = comprovanteDaLinha_(linha);
     try {
-      var para = getListaMoradores().map(function (m) { return m.email; }).filter(String).join(',');
-      if (!para) throw new Error('nenhum e-mail de morador');
-      if (enviarComprovantePorEmail_(c, para, false)) {
+      // Um único e-mail: para o responsável financeiro, com todos os moradores em cópia.
+      var admin = emailDe_('GUILHERME');
+      var copia = getListaMoradores().map(function (m) { return m.email; }).filter(function (e) { return e && e !== admin; });
+      if (!admin && !copia.length) throw new Error('nenhum e-mail de morador');
+      if (enviarComprovantePorEmail_(c, admin || copia.shift(), false, copia.join(','))) {
         aba.getRange(i + 2, compCol_('email') + 1, 1, 2).setValues([['ENVIADO', new Date()]]);
         registrarLog('Comprovante da casa enviado', 'Nº ' + c.numero + ' para todos');
         enviados += 1;
@@ -476,7 +478,7 @@ function comprovanteDaLinha_(linha) {
   };
 }
 
-function enviarComprovantePorEmail_(c, para, teste) {
+function enviarComprovantePorEmail_(c, para, teste, cc) {
   var pdf = Utilities.newBlob(htmlDoComprovante_(c), 'text/html', 'comprovante.html').getAs('application/pdf').setName('Comprovante-Tocah-' + c.numero + '.pdf');
   var mesTxt = mesPorExtensoRecibo_(c.mes);
   var responsavel = configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO);
@@ -504,6 +506,7 @@ function enviarComprovantePorEmail_(c, para, teste) {
     name: 'República Tocah do Coelho',
     push: false, // o servidor já avisou todo mundo no celular
   };
+  if (cc) opts.cc = cc;
   if (adminEmail) opts.replyTo = adminEmail;
   return enviarEmail_(opts);
 }

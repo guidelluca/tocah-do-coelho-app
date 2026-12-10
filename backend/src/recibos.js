@@ -222,6 +222,13 @@ function createRecibos(deps) {
       pagoEm: getCell(r, CC.pagoEm),
       forma: getCell(r, CC.forma),
       caixinhaAdicionado: numero(getCell(r, CC.caixinhaAdicionado)),
+      lancouCaixinha: (() => {
+        try {
+          return !!JSON.parse(getCell(r, CC.dados) || '{}').lancouCaixinha;
+        } catch {
+          return false;
+        }
+      })(),
       caixinhaNovo: numero(getCell(r, CC.caixinhaNovo)),
       email: getCell(r, CC.email),
       status: getCell(r, CC.status) || 'ATIVO',
@@ -245,7 +252,7 @@ function createRecibos(deps) {
     };
   }
 
-  async function emitirComprovante({ imobiliaria, valor, pagoEm, forma, caixinha, lancarCaixinha = true, obs, admin }) {
+  async function emitirComprovante({ imobiliaria, valor, pagoEm, forma, caixinha, lancarCaixinha = true, obs, admin, automatico = false }) {
     const { activeSheet, mesNome, porMorador, casa } = await quadroDoMes();
     const lista = await lerComprovantes();
     const ja = lista.find((c) => c.mes === activeSheet && c.status !== 'CANCELADO');
@@ -262,32 +269,34 @@ function createRecibos(deps) {
     const numFinal = lista.some((c) => c.numero === num) ? `${num}-${lista.filter((c) => c.numero.startsWith(num)).length + 1}` : num;
 
     // Caixinha: saldo antes, aporte do mês (vira uma entrada na aba Caixinha) e novo total.
-    const anterior = await saldoCaixinha();
+    const saldoAgora = await saldoCaixinha();
+    // "Já lancei": o aporte já está no saldo da planilha → anterior = saldo − aporte.
+    const anterior = Number((lancarCaixinha ? saldoAgora : saldoAgora - cx).toFixed(2));
     if (lancarCaixinha && cx > 0) {
       const [a, m, d] = data.split('-');
       await appendRow('Caixinha!A:D', [`${d}/${m}`, `entrada ${mesNome.split(' de ')[0].toLowerCase()}`, Number(cx.toFixed(2)), `comprovante nº ${numFinal}`]);
     }
-    const novo = Number((anterior + (lancarCaixinha ? cx : 0)).toFixed(2));
+    const novo = Number((anterior + cx).toFixed(2));
 
     const pagos = new Set(await push.statusAluguel().then((r) => r.pagos || []).catch(() => []));
     const confirmados = new Set((await lerRecibos()).filter((r) => r.mes === activeSheet && r.status !== 'CANCELADO').map((r) => r.morador));
     const moradores = Object.entries(porMorador).map(([nome, m]) => ({ nome, total: m.total, partes: m.partes, situacao: confirmados.has(nome) ? 'CONFIRMADO' : pagos.has(nome) ? 'INFORMADO' : 'PENDENTE' }));
-    const dados = { casa, moradores, mesNome, competencia: activeSheet };
+    const dados = { casa, moradores, mesNome, competencia: activeSheet, lancouCaixinha: !!(lancarCaixinha && cx > 0), automatico: !!automatico };
     const agora = new Date().toISOString();
-    await appendRow(`${CSHEET}!A:P`, [numFinal, activeSheet, imob, Number(v.toFixed(2)), data, formaOk, lancarCaixinha ? Number(cx.toFixed(2)) : 0, anterior, novo, JSON.stringify(dados), String(obs || '').slice(0, 200), agora, admin || '', 'PENDENTE', '', 'ATIVO']);
+    await appendRow(`${CSHEET}!A:P`, [numFinal, activeSheet, imob, Number(v.toFixed(2)), data, formaOk, Number(cx.toFixed(2)), anterior, novo, JSON.stringify(dados), String(obs || '').slice(0, 200), agora, admin || '', 'PENDENTE', '', 'ATIVO']);
 
     const dataBr = data.split('-').reverse().join('/');
     const mesCurto = mesNome.split(' de ')[0].toLowerCase();
     push.depois(() => push.notificar({
       categoria: 'aluguel',
       titulo: `🏦 Aluguel de ${mesCurto} pago à ${imob}`,
-      corpo: `${dinheiro(v)} pago em ${dataBr}${lancarCaixinha && cx > 0 ? ` · caixinha +${dinheiro(cx)} → ${dinheiro(novo)}` : ''}. O comprovante completo em PDF vai para o seu e-mail.`,
+      corpo: `${dinheiro(v)} pago em ${dataBr}${cx > 0 ? ` · caixinha +${dinheiro(cx)} → ${dinheiro(novo)}` : ''}. O comprovante completo em PDF vai para o seu e-mail.`,
       abrir: 'Financas',
       tag: `comprovante-${numFinal}`,
     }));
     return {
       ok: true,
-      comprovante: { numero: numFinal, mes: activeSheet, imobiliaria: imob, valor: v, pagoEm: data, caixinhaAdicionado: lancarCaixinha ? cx : 0, caixinhaAnterior: anterior, caixinhaNovo: novo },
+      comprovante: { numero: numFinal, mes: activeSheet, imobiliaria: imob, valor: v, pagoEm: data, caixinhaAdicionado: cx, caixinhaAnterior: anterior, caixinhaNovo: novo },
       message: `Comprovante nº ${numFinal} emitido. Todos foram avisados no celular; o PDF vai por e-mail em até 10 min.`,
     };
   }
@@ -297,11 +306,11 @@ function createRecibos(deps) {
     const c = lista.find((x) => x.numero === String(num) && x.status !== 'CANCELADO');
     if (!c) throw Object.assign(new Error('Comprovante não encontrado.'), { status: 404 });
     await writeCells(CSHEET, [{ row: c.row, col: CC.status, value: 'CANCELADO' }]);
-    if (c.caixinhaAdicionado > 0) {
+    if (c.lancouCaixinha && c.caixinhaAdicionado > 0) {
       const hoje = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' });
       await appendRow('Caixinha!A:D', [hoje, `estorno comprovante nº ${c.numero}`, -c.caixinhaAdicionado, 'cancelado no app']);
     }
-    return { ok: true, message: `Comprovante nº ${c.numero} cancelado${c.caixinhaAdicionado > 0 ? ' e o aporte estornado na caixinha' : ''}.` };
+    return { ok: true, message: `Comprovante nº ${c.numero} cancelado${c.lancouCaixinha && c.caixinhaAdicionado > 0 ? ' e o aporte estornado na caixinha' : ''}.` };
   }
 
   async function reenviarComprovante({ numero: num }) {
@@ -312,7 +321,46 @@ function createRecibos(deps) {
     return { ok: true, message: 'O e-mail com o PDF sai de novo em até 10 min.' };
   }
 
-  return { painel, meus, emitir, cancelar, reenviar, comprovanteDoMes, emitirComprovante, cancelarComprovante, reenviarComprovante, FORMAS, SHEET, HEADER };
+  /**
+   * Todo mês, no dia 15 (Config diaComprovante) a partir das 9h, sai sozinho o comprovante da casa com os dados
+   * reais do mês aberto — se ainda não foi emitido à mão. A entrada da caixinha do mês só é lançada se não existir.
+   */
+  async function automatico(now = new Date()) {
+    const cfg = (readConfig ? await readConfig() : {}) || {};
+    if (String(cfg.comprovanteAutomatico || 'sim').toLowerCase().startsWith('n')) return { ok: true, pulado: 'desligado' };
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', hourCycle: 'h23' })
+      .formatToParts(now).map((x) => [x.type, x.value]));
+    const dia = Math.min(28, Math.max(1, Number(cfg.diaComprovante) || 15));
+    if (Number(p.day) !== dia || Number(p.hour) < 9) return { ok: true, pulado: 'fora do dia' };
+    const { activeSheet } = await readActiveFinanceSheetRows();
+    const ref = fin.parseMonthSheetTitle?.(activeSheet);
+    if (!ref || ref.year !== Number(p.year) || ref.monthIdx !== Number(p.month) - 1) return { ok: true, pulado: 'mês aberto não é o atual' };
+    const { atual, sugestao, mesNome } = await comprovanteDoMes();
+    if (atual) return { ok: true, pulado: 'já emitido' };
+    if (!(sugestao.valor > 0)) return { ok: true, pulado: 'sem valor de aluguel no quadro' };
+    // A entrada da caixinha do mês já foi lançada à mão? Então não lança de novo.
+    const mesCurto = mesNome.split(' de ')[0].toLowerCase();
+    const sem = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const linhas = await readRangeOrEmpty('Caixinha!A:D', { fresh: true });
+    const ja = linhas.slice(-30).find((r) => sem(getCell(r, 1)).includes('entrada') && sem(getCell(r, 1)).includes(sem(mesCurto)) && numero(getCell(r, 2)) > 0);
+    const caixinha = ja ? numero(getCell(ja, 2)) : sugestao.caixinha;
+    const data = `${p.year}-${String(p.month).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+    const r = await emitirComprovante({
+      imobiliaria: sugestao.imobiliaria,
+      valor: Number(cfg.valorImobiliaria) > 0 ? Number(cfg.valorImobiliaria) : sugestao.valor,
+      pagoEm: data,
+      forma: cfg.formaPagamentoImobiliaria || 'Pix',
+      caixinha,
+      lancarCaixinha: !ja,
+      obs: 'Emitido automaticamente no dia ' + dia + '.',
+      admin: 'GUILHERME',
+      automatico: true,
+    });
+    log.info?.(`[comprovante automático] ${r.comprovante.numero}`);
+    return r;
+  }
+
+  return { painel, meus, emitir, cancelar, reenviar, comprovanteDoMes, automatico, emitirComprovante, cancelarComprovante, reenviarComprovante, FORMAS, SHEET, HEADER };
 }
 
 module.exports = { createRecibos, RECIBOS_HEADER: HEADER };

@@ -1205,6 +1205,8 @@ const getActions = {
       await push.lembretesNilde();
       await push.lembretesAluguel();
       await push.lembretesAdmin();
+      // Dia 15: comprovante geral da casa sai sozinho (se ainda não foi emitido no mês).
+      await recibos.automatico().catch((e) => console.warn('[comprovante automático]', e?.message));
     });
     return { ok: true, ...res };
   },

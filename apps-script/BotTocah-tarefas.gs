@@ -2352,7 +2352,7 @@ function atribuicoesComAjustes_(offset) {
 
 function enviarEmail_(opts) {
   var restantes = MailApp.getRemainingDailyQuota();
-  var destinatarios = String(opts.to || '').split(',').filter(function (x) { return x.trim(); }).length || 1;
+  var destinatarios = String([opts.to, opts.cc, opts.bcc].filter(Boolean).join(',')).split(',').filter(function (x) { return x.trim(); }).length || 1;
   if (restantes < destinatarios) {
     registrarLog('ERRO cota de e-mail', 'Cota do dia acabou: não enviado "' + opts.subject + '" para ' + opts.to);
     salvarStatusApps_({ erro: 'cota diária de e-mail do Google acabou' });
