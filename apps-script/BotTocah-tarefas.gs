@@ -118,9 +118,10 @@ function abrirMenuBotTarefas() {
       .addItem('Só tarefas (tarefa, lixo, máquina, escala)', 'testeNotificacoesTarefas')
       .addItem('Só casa (Nilde e feed)', 'testeNotificacoesCasa');
 
-  var recibosMenu = ui.createMenu('🧾 Recibos de aluguel')
-      .addItem('Enviar recibos pendentes agora', 'enviarRecibosAgora')
-      .addItem('Teste: recibo de exemplo só para mim', 'testeReciboExemplo');
+  var recibosMenu = ui.createMenu('🧾 Comprovantes do aluguel')
+      .addItem('Enviar comprovantes pendentes agora', 'enviarRecibosAgora')
+      .addItem('Teste: comprovante da casa só para mim', 'testeComprovanteExemplo')
+      .addItem('Teste: recibo individual só para mim', 'testeReciboExemplo');
 
   ui.createMenu('Bot Tarefas')
       .addSubMenu(recibosMenu)

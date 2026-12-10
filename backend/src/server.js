@@ -1738,6 +1738,27 @@ const postActions = {
     return recibos.reenviar({ numero: body.numero });
   },
 
+  /** Admin pagou a imobiliária: comprovante geral da casa (com caixinha e aluguéis de todos) por e-mail para todos. */
+  async emitirComprovanteCasa(body) {
+    const admin = await requireAdmin(body);
+    const r = await recibos.emitirComprovante({ imobiliaria: body.imobiliaria, valor: body.valor, pagoEm: body.pagoEm, forma: body.forma, caixinha: body.caixinha, lancarCaixinha: body.lancarCaixinha !== false, obs: body.obs, admin });
+    bump('finance');
+    bump('caixinha');
+    return r;
+  },
+
+  async cancelarComprovanteCasa(body) {
+    await requireAdmin(body);
+    const r = await recibos.cancelarComprovante({ numero: body.numero });
+    bump('caixinha');
+    return r;
+  },
+
+  async reenviarComprovanteCasa(body) {
+    await requireAdmin(body);
+    return recibos.reenviarComprovante({ numero: body.numero });
+  },
+
   async marcarAluguelPago(body) {
     const r = await push.marcarAluguelPago({ usuario: body.usuario, pago: body.pago !== false });
     bump('finance');
@@ -2381,7 +2402,7 @@ const push = createNotificacoes({
   brl,
 });
 
-const recibos = createRecibos({ readRangeOrEmpty, appendRow, writeCells, ensureSheetExists, readActiveFinanceSheetRows, fin, feedLib, getCell, toNumberLike, brl, push });
+const recibos = createRecibos({ readRangeOrEmpty, appendRow, writeCells, ensureSheetExists, readActiveFinanceSheetRows, readConfig, fin, feedLib, getCell, toNumberLike, brl, push });
 
 const ACOES_FINANCAS = new Set(['addFinanceEntry', 'addCollectiveExpense', 'addHouseExpense', 'addSettlements', 'addCaixinhaEntry', 'updateFinanceEntry', 'updateCollectiveExpense']);
 

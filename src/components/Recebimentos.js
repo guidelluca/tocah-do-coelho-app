@@ -83,7 +83,7 @@ function ConfirmarSheet({ alvo, mesNome, token, onClose, onFeito, onSairAdmin })
       </View>
       <TextField label="Observação no recibo (opcional)" value={obs} onChangeText={setObs} placeholder="Ex.: pago em duas partes" />
       <Button
-        label={busy ? 'Emitindo…' : `Confirmar e emitir recibo · ${v > 0 ? brl(v) : ''}`}
+        label={busy ? 'Salvando…' : `Confirmar pagamento · ${v > 0 ? brl(v) : ''}`}
         icon="receipt"
         onPress={emitir}
         disabled={busy || !(v > 0) || !data}
@@ -91,7 +91,92 @@ function ConfirmarSheet({ alvo, mesNome, token, onClose, onFeito, onSairAdmin })
         style={{ marginTop: spacing.sm }}
       />
       <AppText variant="caption" color="textMuted" style={{ marginTop: spacing.sm, textAlign: 'center' }}>
-        {displayName(alvo.nome)} recebe a notificação na hora e o PDF por e-mail em até 10 min. Os lembretes de pagamento param para ele.
+        {displayName(alvo.nome)} é avisado na hora e os lembretes de pagamento param para ele. No comprovante da casa ele aparece como PAGO.
+      </AppText>
+    </BottomSheet>
+  );
+}
+
+/** Folha "Paguei a imobiliária": valor, data, forma, aporte da caixinha → comprovante geral da casa. */
+function ComprovanteSheet({ aberto, sugestao, mesNome, token, onClose, onFeito, onSairAdmin }) {
+  const { spacing } = useTheme();
+  const { toast, toastError } = useFeedback();
+  const [imob, setImob] = useState('');
+  const [valor, setValor] = useState('');
+  const [caixinha, setCaixinha] = useState('');
+  const [lancar, setLancar] = useState(true);
+  const [dia, setDia] = useState('hoje');
+  const [outro, setOutro] = useState('');
+  const [forma, setForma] = useState('Pix');
+  const [obs, setObs] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!aberto) return;
+    const fmt = (n) => (n ? formatMoneyInput(Number(n).toFixed(2).replace('.', ',')) : '');
+    setImob(sugestao?.imobiliaria || 'Lanza Imóveis');
+    setValor(fmt(sugestao?.valor));
+    setCaixinha(fmt(sugestao?.caixinha));
+    setLancar(true);
+    setDia('hoje');
+    setOutro('');
+    setForma('Pix');
+    setObs('');
+  }, [aberto, sugestao]);
+  if (!aberto) return null;
+  const hoje = new Date();
+  const ontem = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const data = dia === 'hoje' ? ymd(hoje) : dia === 'ontem' ? ymd(ontem) : /^\d{2}\/\d{2}\/\d{4}$/.test(outro) ? outro.split('/').reverse().join('-') : '';
+  const v = paraNumero(valor);
+  const cx = paraNumero(caixinha) || 0;
+  const emitir = async () => {
+    setBusy(true);
+    try {
+      const r = await postAction('emitirComprovanteCasa', { adminToken: token, imobiliaria: imob, valor: v, pagoEm: data, forma, caixinha: cx, lancarCaixinha: lancar, obs }, { timeoutMs: 45000 });
+      toast(r.message || 'Comprovante emitido.', 'success');
+      invalidateResources('finance', 'caixinha');
+      onFeito();
+    } catch (e) {
+      if (e?.code === 'ADMIN_AUTH') onSairAdmin();
+      toastError(e, 'Não deu para emitir o comprovante.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <BottomSheet visible={aberto} onClose={onClose} title="Paguei a imobiliária" subtitle={`Aluguel de ${mesNome} · comprovante para todos`}>
+      <TextField label="Imobiliária" value={imob} onChangeText={setImob} />
+      <TextField label="Valor pago à imobiliária" value={valor} onChangeText={(t) => setValor(formatMoneyInput(t))} keyboardType="decimal-pad" prefix="R$" />
+      <AppText variant="overline" color="textMuted" style={{ marginBottom: spacing.xs }}>Data do pagamento</AppText>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.sm }}>
+        <Chip label={`Hoje · ${br(ymd(hoje))}`} selected={dia === 'hoje'} onPress={() => setDia('hoje')} />
+        <Chip label={`Ontem · ${br(ymd(ontem))}`} selected={dia === 'ontem'} onPress={() => setDia('ontem')} />
+        <Chip label="Outra data" selected={dia === 'outra'} onPress={() => setDia('outra')} />
+      </View>
+      {dia === 'outra' && (
+        <TextField
+          label="Data (dd/mm/aaaa)"
+          value={outro}
+          onChangeText={(t) => {
+            const d = t.replace(/\D/g, '').slice(0, 8);
+            setOutro(d.length > 4 ? `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}` : d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d);
+          }}
+          keyboardType="number-pad"
+          placeholder="12/12/2026"
+        />
+      )}
+      <AppText variant="overline" color="textMuted" style={{ marginBottom: spacing.xs }}>Forma</AppText>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md }}>
+        {FORMAS.map((f) => <Chip key={f} label={f} selected={forma === f} onPress={() => setForma(f)} />)}
+      </View>
+      <TextField label="Valor que entra na caixinha" value={caixinha} onChangeText={(t) => setCaixinha(formatMoneyInput(t))} keyboardType="decimal-pad" prefix="R$" />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md }}>
+        <Chip label="Lançar na aba Caixinha" icon="piggy-bank-outline" selected={lancar} onPress={() => setLancar(true)} />
+        <Chip label="Já lancei" selected={!lancar} onPress={() => setLancar(false)} />
+      </View>
+      <TextField label="Observação no comprovante (opcional)" value={obs} onChangeText={setObs} placeholder="Ex.: boleto pago no app do banco" />
+      <Button label={busy ? 'Emitindo…' : 'Emitir comprovante para todos'} icon="file-document-check-outline" onPress={emitir} disabled={busy || !(v > 0) || !data} full style={{ marginTop: spacing.sm }} />
+      <AppText variant="caption" color="textMuted" style={{ marginTop: spacing.sm, textAlign: 'center' }}>
+        Todos recebem a notificação na hora e o PDF (pagamento, caixinha, finanças da casa e aluguéis de cada um) por e-mail em até 10 min.
       </AppText>
     </BottomSheet>
   );
@@ -107,6 +192,7 @@ export function RecebimentosCard({ resident }) {
   const { token, save } = useAdminSession();
   const [painel, setPainel] = useState(null);
   const [alvo, setAlvo] = useState(null);
+  const [compAberto, setCompAberto] = useState(false);
   const [aberto, setAberto] = useState(false);
   const [busy, setBusy] = useState('');
   const souAdmin = resident === ADMIN;
@@ -153,7 +239,7 @@ export function RecebimentosCard({ resident }) {
         <View style={{ flex: 1 }}>
           <AppText variant="heading">Recebimentos do aluguel</AppText>
           <AppText variant="caption" color="textMuted">
-            {painel ? `${painel.mesNome} · ${resumo.recebidos} de ${resumo.total} com recibo` : 'Confirme quem pagou e o recibo vai por e-mail'}
+            {painel ? `${painel.mesNome} · ${resumo.recebidos} de ${resumo.total} pagos${painel.comprovante ? ' · comprovante emitido' : ''}` : 'Quem pagou, imobiliária e comprovante da casa'}
           </AppText>
         </View>
         <Button label={aberto ? 'Fechar' : 'Abrir'} size="sm" variant="outline" onPress={() => setAberto((x) => !x)} />
@@ -163,6 +249,22 @@ export function RecebimentosCard({ resident }) {
       {aberto && !!token && !painel && <View style={{ marginTop: spacing.md }}><SkeletonCard lines={3} /></View>}
       {aberto && !!token && !!painel && (
         <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
+          {painel.comprovante ? (
+            <View style={{ padding: spacing.md, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(27,110,69,0.35)' }}>
+              <StatusPill icon="file-document-check-outline" tone="success" label={`Comprovante nº ${painel.comprovante.numero} · ${painel.comprovante.imobiliaria}`} style={{ alignSelf: 'flex-start' }} />
+              <AppText variant="caption" color="textMuted" style={{ marginTop: 4 }}>
+                {brl(painel.comprovante.valorImobiliaria)} pago {br(painel.comprovante.pagoEm)} · caixinha agora {brl(painel.comprovante.caixinhaNovo)} ·{' '}
+                {painel.comprovante.email === 'ENVIADO' ? 'PDF enviado a todos' : String(painel.comprovante.email || '').startsWith('ERRO') ? 'e-mail falhou' : 'PDF na fila (até 10 min)'}
+                {'  ·  '}
+                <AppText variant="captionStrong" color="primary" onPress={() => !busy && acao('reenviarComprovanteCasa', painel.comprovante.numero, 'Reenviando.')}>Reenviar</AppText>
+                {'  ·  '}
+                <AppText variant="captionStrong" color="danger" onPress={() => !busy && acao('cancelarComprovanteCasa', painel.comprovante.numero, 'Cancelado.')}>Cancelar</AppText>
+              </AppText>
+            </View>
+          ) : (
+            <Button label="Paguei a imobiliária · emitir comprovante" icon="bank-transfer" onPress={() => setCompAberto(true)} full />
+          )}
+          <AppText variant="overline" color="textMuted" style={{ marginTop: spacing.sm }}>Quem já te pagou</AppText>
           {painel.moradores.map((m) => (
             <View key={m.nome} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xs }}>
               <Avatar name={m.nome} size={36} />
@@ -170,11 +272,9 @@ export function RecebimentosCard({ resident }) {
                 <AppText variant="bodyStrong">{displayName(m.nome)} · {m.total != null ? brl(m.total) : '—'}</AppText>
                 {m.recibo ? (
                   <>
-                    <StatusPill icon="check-circle" tone="success" label={`Recibo nº ${m.recibo.numero} · pago ${br(m.recibo.pagoEm)}`} style={{ alignSelf: 'flex-start', marginTop: 2 }} />
+                    <StatusPill icon="check-circle" tone="success" label={`Pago ${br(m.recibo.pagoEm)} · ${m.recibo.forma}`} style={{ alignSelf: 'flex-start', marginTop: 2 }} />
                     <AppText variant="caption" color="textMuted" style={{ marginTop: 2 }}>
-                      {m.recibo.email === 'ENVIADO' ? 'PDF enviado por e-mail' : String(m.recibo.email || '').startsWith('ERRO') ? `E-mail falhou: ${m.recibo.email.slice(6)}` : 'PDF na fila do e-mail (até 10 min)'}
-                      {'  ·  '}
-                      <AppText variant="captionStrong" color="primary" onPress={() => !busy && acao('reenviarRecibo', m.recibo.numero, 'Reenviando.')}>Reenviar</AppText>
+                      Confirmado (nº {m.recibo.numero})
                       {'  ·  '}
                       <AppText variant="captionStrong" color="danger" onPress={() => !busy && acao('cancelarRecibo', m.recibo.numero, 'Cancelado.')}>Cancelar</AppText>
                     </AppText>
@@ -191,6 +291,18 @@ export function RecebimentosCard({ resident }) {
         </View>
       )}
 
+      <ComprovanteSheet
+        aberto={compAberto}
+        sugestao={painel?.sugestao}
+        mesNome={painel?.mesNome || ''}
+        token={token}
+        onClose={() => setCompAberto(false)}
+        onFeito={() => {
+          setCompAberto(false);
+          carregar();
+        }}
+        onSairAdmin={() => save('')}
+      />
       <ConfirmarSheet
         alvo={alvo}
         mesNome={painel?.mesNome || ''}
@@ -225,7 +337,7 @@ export function MeuRecibo({ resident, mes }) {
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.md }}>
       <Icon name="receipt" size={18} color="success" />
       <AppText variant="bodyStrong" color="success" style={{ flex: 1 }}>
-        Pagamento confirmado · recibo nº {recibo.numero} ({br(recibo.pagoEm)})
+        Pagamento confirmado em {br(recibo.pagoEm)}
       </AppText>
     </View>
   );

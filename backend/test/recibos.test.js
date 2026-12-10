@@ -5,7 +5,7 @@ const feedLib = require('../src/lib/feed');
 const fin = require('../src/lib/finance');
 
 function montar() {
-  const sheets = {};
+  const sheets = { Caixinha: [['1.425,16']] };
   const avisos = [];
   const pagos = new Set();
   const getCell = (r, i) => String((r || [])[i] ?? '').trim();
@@ -15,6 +15,7 @@ function montar() {
     writeCells: async (name, ups) => ups.forEach((u) => { sheets[name][u.row - 1][u.col] = u.value; }),
     ensureSheetExists: async (n, h) => { sheets[n] ||= [h]; },
     readActiveFinanceSheetRows: async () => ({ activeSheet: 'DEZ_2026', rows: [] }),
+    readConfig: async () => ({}),
     fin: { ...fin, parseFinanceSnapshot: () => ({
       residents: [{ nome: 'ALLAN', aluguel: '1200', luz: '130,37', caixinha: '60', dividas: '-25', total: '1365,37' }, { nome: 'RAMON', aluguel: '1300', total: '1400' }],
       contas: [{ conta: 'água', valor: '664,27' }, { conta: 'luz', valor: '651,84' }, { conta: 'total', valor: '1316,11' }, { conta: 'moradores', valor: '5' }],
@@ -39,9 +40,9 @@ test('emite recibo numerado com o total do quadro, avisa e para os lembretes', a
   assert.equal(r.recibo.valor, 1365.37);
   assert.ok(pagos.has('ALLAN'));
   assert.equal(avisos.length, 1);
-  assert.match(avisos[0].titulo, /Recibo nº 2026-0001/);
+  assert.match(avisos[0].titulo, /aluguel de dezembro foi confirmado/);
   const linha = sheets.Recibos[1];
-  assert.equal(linha[10], 'PENDENTE');
+  assert.equal(linha[10], 'SEM_PDF');
   const itens = JSON.parse(linha[4]);
   assert.deepEqual(itens.casa.itens, [['Aluguel do imóvel', 2500], ['Água', 664.27], ['Luz', 651.84]]);
   assert.equal(itens.casa.totalFixo, 3816.11);
@@ -55,4 +56,27 @@ test('emite recibo numerado com o total do quadro, avisa e para os lembretes', a
   assert.equal(r2.recibo.numero, '2026-0002');
   const p = await rec.painel();
   assert.equal(p.moradores.find((m) => m.nome === 'ALLAN').recibo.numero, '2026-0002');
+});
+
+test('comprovante da casa: pagamento à imobiliária, aporte na caixinha e aluguéis de todos', async () => {
+  const { rec, sheets, avisos } = montar();
+  await rec.emitir({ morador: 'ALLAN', admin: 'GUILHERME' });
+  const r = await rec.emitirComprovante({ valor: 2500, pagoEm: '2026-12-12', forma: 'Pix', caixinha: 300, admin: 'GUILHERME' });
+  assert.equal(r.comprovante.numero, '2026-12');
+  assert.equal(r.comprovante.caixinhaAnterior, 1425.16);
+  assert.equal(r.comprovante.caixinhaNovo, 1725.16);
+  const cx = sheets.Caixinha[sheets.Caixinha.length - 1];
+  assert.deepEqual(cx.slice(1, 4), ['entrada dezembro', 300, 'comprovante nº 2026-12']);
+  const linha = sheets.Comprovantes[1];
+  const dados = JSON.parse(linha[9]);
+  assert.equal(dados.moradores.find((m) => m.nome === 'ALLAN').situacao, 'CONFIRMADO');
+  assert.equal(dados.moradores.find((m) => m.nome === 'RAMON').situacao, 'PENDENTE');
+  assert.equal(dados.moradores.find((m) => m.nome === 'ALLAN').partes.aluguel, 1200);
+  assert.match(avisos[avisos.length - 1].titulo, /pago à Lanza Imóveis/);
+  await assert.rejects(() => rec.emitirComprovante({ valor: 2500, admin: 'GUILHERME' }), /já foi emitido/);
+  await rec.cancelarComprovante({ numero: '2026-12' });
+  assert.equal(sheets.Caixinha[sheets.Caixinha.length - 1][2], -300);
+  const p = await rec.painel();
+  assert.equal(p.comprovante, null);
+  assert.equal(p.sugestao.valor, 2500);
 });
