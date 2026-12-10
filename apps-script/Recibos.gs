@@ -126,7 +126,7 @@ function htmlDoRecibo_(r) {
   var C = { tinta: '#1a1620', borda: '#4a2a63', rot: '#6a1b9a', cinza: '#5c5566', fundo: '#f6f0fa', ok: '#1b6e45' };
   var responsavel = configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO);
   var endereco = configValor_('enderecoCasa', 'Campinas · SP');
-  var contato = configValor_('emailFinanceiro', emailDe_('GUILHERME') || '');
+  var contato = configValor_('emailFinanceiro', ''); // só aparece se você cadastrar na Config
   var venc = Number(configValor_('vencimentoAluguel', '12')) || 12;
   var mesTxt = mesPorExtensoRecibo_(r.mes);
   var mesCap = mesTxt.charAt(0).toUpperCase() + mesTxt.slice(1);
@@ -515,8 +515,8 @@ function htmlDoComprovante_(c) {
   var C = { tinta: '#1a1620', borda: '#4a2a63', rot: '#6a1b9a', cinza: '#5c5566', fundo: '#f6f0fa', ok: '#1b6e45' };
   var responsavel = configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO);
   var endereco = configValor_('enderecoCasa', 'Campinas · SP');
-  var contato = configValor_('emailFinanceiro', emailDe_('GUILHERME') || '');
-  var venc = Number(configValor_('vencimentoAluguel', '12')) || 12;
+  var contato = configValor_('emailFinanceiro', ''); // só aparece se você cadastrar na Config
+  var venc = Number(configValor_('vencimentoImobiliaria', '15')) || 15;
   var mesTxt = mesPorExtensoRecibo_(c.mes);
   var mesCap = mesTxt.charAt(0).toUpperCase() + mesTxt.slice(1);
   var logo = logoDataUri_();
@@ -601,9 +601,9 @@ function htmlDoComprovante_(c) {
     // RESUMO FINANCEIRO
     secao('RESUMO FINANCEIRO DO MÊS') +
     tab('<tr>' + cel('Total das despesas fixas', brlRecibo_(totalFixo), 'text-align:right') + cel('Gastos coletivos (' + (casa.qtdColetivos || 0) + ')', brlRecibo_(casa.coletivos || 0), 'text-align:right') +
-      cel('Moradores', String(moradores.length || casa.moradores || '—'), 'text-align:right') + cel('Total devido pelos moradores', brlRecibo_(arrecadado), 'text-align:right') + '</tr>' +
+      cel('Moradores', String(moradores.length || casa.moradores || '—'), 'text-align:right') + cel('Total a receber dos moradores', brlRecibo_(arrecadado), 'text-align:right') + '</tr>' +
       '<tr>' + cel('Pago à imobiliária', brlRecibo_(c.valor), 'text-align:right') + cel('Aporte na caixinha', brlRecibo_(c.cxAdicionado), 'text-align:right') +
-      cel('Demais contas da casa', brlRecibo_(Math.max(0, totalFixo - c.valor - c.cxAdicionado)), 'text-align:right') + cel('Caixinha após o mês', '<b>' + brlRecibo_(c.cxNovo) + '</b>', 'text-align:right;background:' + C.fundo) + '</tr>') +
+      (casa.contasPagasMoradores ? cel('Contas pagas direto por moradores', brlRecibo_(casa.contasPagasMoradores), 'text-align:right') : cel('Demais contas da casa', brlRecibo_(Math.max(0, totalFixo - c.valor - c.cxAdicionado)), 'text-align:right')) + cel('Caixinha após o mês', '<b>' + brlRecibo_(c.cxNovo) + '</b>', 'text-align:right;background:' + C.fundo) + '</tr>') +
 
     // DESPESAS
     secao('DESPESAS GERAIS DA CASA') +
@@ -619,7 +619,7 @@ function htmlDoComprovante_(c) {
     '<tr>' + th('Morador', '15%') + th('Aluguel', '12%', 'right') + th('Contas', '12%', 'right') + th('Caixinha', '11%', 'right') + th('Outros', '10%', 'right') +
     th('Gastos / acertos', '13%', 'right') + th('Total', '14%', 'right') + th('Situação', '13%', 'center') + '</tr>' +
     individuais + totalInd + '</table></div>' +
-    '<div style="font-size:6.5pt;color:' + C.cinza + ';margin-top:2px">Contas = água, luz, internet e IPTU · Outros = sofá, drywall e multas · Gastos/acertos = gastos coletivos e acertos do mês (negativo = crédito).</div>' +
+    '<div style="font-size:6.5pt;color:' + C.cinza + ';margin-top:2px">Contas = água, luz, internet e IPTU · Outros = sofá, drywall e multas · Gastos/acertos = contas que o morador pagou direto, gastos coletivos e acertos do mês (negativo = crédito).</div>' +
 
     // DADOS ADICIONAIS
     secao('DADOS ADICIONAIS') +

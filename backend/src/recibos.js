@@ -80,13 +80,13 @@ function createRecibos(deps) {
         total: n('total'),
         itens,
         // Colunas agrupadas para a tabela de aluguéis individuais do comprovante da casa.
-        partes: {
+        partes: Object.fromEntries(Object.entries({
           aluguel: n('aluguel'),
           contas: n('agua') + n('luz') + n('net') + n('iptu'),
           caixinha: n('caixinha'),
           outros: n('sofa') + n('dryWall') + n('multas'),
           ajustes: n('contaQuePaga') + n('dividas'),
-        },
+        }).map(([k, v]) => [k, Number(v.toFixed(2))])),
       };
     });
     // Descritivo GERAL da casa no mês (vai no recibo de todo mundo): aluguel do imóvel + contas da casa.
@@ -100,7 +100,8 @@ function createRecibos(deps) {
       if (!nomeConta || ['total', 'moradores', 'aluguel'].includes(chave)) return;
       const v = numero(c.valor);
       if (Math.abs(v) < 0.005) return;
-      casaItens.push([nomeConta.charAt(0).toUpperCase() + nomeConta.slice(1), Number(v.toFixed(2))]);
+      const bonito = { net: 'Internet', iptu: 'IPTU', agua: 'Água', 'água': 'Água', luz: 'Luz', caixinha: 'Caixinha', gas: 'Gás', 'gás': 'Gás' }[chave] || chave.charAt(0).toUpperCase() + chave.slice(1);
+      casaItens.push([bonito, Number(v.toFixed(2))]);
     });
     const coletivos = (parsed.gastosColetivos || []).reduce((t, g) => t + numero(g.quanto), 0);
     const casa = {
@@ -110,6 +111,8 @@ function createRecibos(deps) {
       qtdColetivos: (parsed.gastosColetivos || []).length,
       moradores: Object.keys(porMorador).length,
       totalMoradores: Number(Object.values(porMorador).reduce((t, m) => t + m.total, 0).toFixed(2)),
+      // Contas da casa que algum morador pagou direto (sai do total dele, não passa pelo responsável).
+      contasPagasMoradores: Number((-soma('contaQuePaga')).toFixed(2)),
     };
     return { activeSheet, mesNome, porMorador, casa };
   }
