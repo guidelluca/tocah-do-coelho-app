@@ -115,99 +115,153 @@ function pdfDoRecibo_(r) {
 }
 
 function htmlDoRecibo_(r) {
-  var C = { tinta: '#1d1b22', cinza: '#6e6878', claro: '#9a94a3', regua: '#dcd6e2', fundo: '#f7f5f9', marca: '#6a1b9a', ok: '#1b6e45' };
+  var C = { tinta: '#1a1620', borda: '#4a2a63', rot: '#6a1b9a', cinza: '#5c5566', fundo: '#f6f0fa', ok: '#1b6e45' };
   var responsavel = configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO);
   var endereco = configValor_('enderecoCasa', 'Campinas · SP');
   var contato = configValor_('emailFinanceiro', emailDe_('GUILHERME') || '');
   var venc = Number(configValor_('vencimentoAluguel', '12')) || 12;
   var mesTxt = mesPorExtensoRecibo_(r.mes);
+  var mesCap = mesTxt.charAt(0).toUpperCase() + mesTxt.slice(1);
   var codigo = codigoRecibo_(r);
+  var chave = chaveRecibo_(r, codigo);
   var logo = logoDataUri_();
   var vencData = vencimentoDoMes_(r.mes, venc);
-  var noPrazo = !vencData || dataBrRecibo_(r.pagoEm).split('/').reverse().join('') <= dataBrRecibo_(vencData).split('/').reverse().join('');
+  var noPrazo = !vencData || Utilities.formatDate(r.pagoEm, 'America/Sao_Paulo', 'yyyyMMdd') <= Utilities.formatDate(vencData, 'America/Sao_Paulo', 'yyyyMMdd');
   var casa = (r.itens && r.itens.casa) || { itens: [], totalFixo: 0, coletivos: 0, qtdColetivos: 0, moradores: 0, totalMoradores: 0 };
   var nome = nomeCompletoMorador_(r.morador);
-  var rot = function (t) { return '<div style="font-size:7.5pt;letter-spacing:1.2px;text-transform:uppercase;color:' + C.claro + '">' + t + '</div>'; };
-  var celMeta = function (t, v) { return '<td style="padding:9px 12px;border-right:1px solid ' + C.regua + ';vertical-align:top">' + rot(t) + '<div style="font-size:9.5pt;font-weight:bold;margin-top:3px">' + v + '</div></td>'; };
-  var linhaItem = function (n, it) {
-    return '<tr><td style="padding:7px 12px;border-bottom:1px solid ' + C.regua + ';color:' + C.cinza + ';width:28px">' + n + '</td>' +
-      '<td style="padding:7px 12px;border-bottom:1px solid ' + C.regua + '">' + escRecibo_(it[0]) + '</td>' +
-      '<td style="padding:7px 12px;border-bottom:1px solid ' + C.regua + ';text-align:right;white-space:nowrap">' + brlRecibo_(it[1]) + '</td></tr>';
+  var numFmt = 'Nº ' + escRecibo_(r.numero);
+  var hora = Utilities.formatDate(r.emitidoEm, 'America/Sao_Paulo', 'HH:mm');
+  var cotaMedia = casa.moradores ? (casa.totalFixo || 0) / casa.moradores : 0;
+
+  // Célula com rótulo pequeno em cima e valor embaixo (padrão de documento fiscal).
+  var cel = function (rotulo, valor, estilo) {
+    return '<td style="border:1px solid ' + C.borda + ';padding:2px 5px 3px;vertical-align:top;' + (estilo || '') + '">' +
+      '<div style="font-family:Arial,Helvetica,sans-serif;font-size:5.8pt;color:' + C.rot + ';text-transform:uppercase;letter-spacing:.3px">' + rotulo + '</div>' +
+      '<div style="font-size:8.6pt;margin-top:1px;min-height:11px">' + valor + '</div></td>';
   };
-  var linhas = (casa.itens || []).map(function (it, i) { return linhaItem(i + 1, it); }).join('') ||
-    '<tr><td colspan="3" style="padding:9px 12px;color:' + C.cinza + '">Descritivo da casa indisponível para esta competência.</td></tr>';
-  var totalLinha = function (t, v, forte) {
-    var extra = forte ? 'font-weight:bold;font-size:10.5pt;border-top:2px solid ' + C.tinta + ';padding-top:9px;' : 'color:' + C.cinza + ';';
-    return '<tr><td style="padding:5px 12px;text-align:right;' + extra + '">' + t + '</td>' +
-      '<td style="padding:5px 12px;text-align:right;white-space:nowrap;width:130px;' + extra + '">' + v + '</td></tr>';
+  var secao = function (t) {
+    return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:7pt;font-weight:bold;color:' + C.rot + ';letter-spacing:.6px;margin:7px 0 2px">' + t + '</div>';
   };
-  return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:14mm 16mm}td{font-size:9.5pt}body{font-family:Helvetica,Arial,sans-serif;color:' + C.tinta + ';font-size:9.5pt;line-height:1.45}table{border-collapse:collapse}</style></head><body>' +
-    // Faixa superior
-    '<div style="height:5px;background:' + C.marca + '"></div>' +
-    // Emitente x documento
-    '<table style="width:100%;margin-top:16px"><tr>' +
-    '<td style="vertical-align:top;width:60%"><table><tr>' +
-    (logo ? '<td style="vertical-align:middle;padding-right:12px"><img src="' + logo + '" style="width:68px;height:68px;border-radius:12px"></td>' : '') +
-    '<td style="vertical-align:middle"><div style="font-size:14pt;font-weight:bold;letter-spacing:.2px">República Tocah do Coelho</div>' +
-    '<div style="color:' + C.cinza + ';font-size:8.5pt;margin-top:2px">' + escRecibo_(endereco) + (contato ? ' · ' + escRecibo_(contato) : '') + '</div>' +
-    '<div style="color:' + C.cinza + ';font-size:8.5pt">Responsável financeiro: ' + escRecibo_(responsavel) + '</div></td></tr></table></td>' +
-    '<td style="vertical-align:top;text-align:right">' +
-    '<div style="font-size:16pt;font-weight:bold;letter-spacing:3px;color:' + C.marca + '">RECIBO</div>' +
-    '<div style="font-size:8.5pt;color:' + C.cinza + ';letter-spacing:.5px">de pagamento</div>' +
-    '<div style="margin-top:8px;font-size:11pt;font-weight:bold">Nº ' + escRecibo_(r.numero) + '</div>' +
-    '<div style="font-size:8.5pt;color:' + C.cinza + '">Emitido em ' + dataBrRecibo_(r.emitidoEm) + '</div></td>' +
-    '</tr></table>' +
-    // Metadados
-    '<table style="width:100%;margin-top:18px;border:1px solid ' + C.regua + ';background:' + C.fundo + '"><tr>' +
-    celMeta('Pagador', escRecibo_(nomeCompletoMorador_(r.morador))) +
-    celMeta('Competência', mesTxt.charAt(0).toUpperCase() + mesTxt.slice(1)) +
-    celMeta('Vencimento', vencData ? dataBrRecibo_(vencData) : '—') +
-    celMeta('Pagamento', dataBrRecibo_(r.pagoEm)) +
-    '<td style="padding:9px 12px;vertical-align:top">' + rot('Forma') + '<div style="font-size:9.5pt;font-weight:bold;margin-top:3px">' + escRecibo_(r.forma) + '</div></td>' +
-    '</tr></table>' +
-    // Declaração
-    '<p style="margin:18px 0 0;text-align:justify">Declaro, para os devidos fins, que recebi de <b>' + escRecibo_(nome) + '</b> a importância de <b>' + brlRecibo_(r.valor) + '</b> ' +
-    '(' + escRecibo_(valorPorExtenso_(r.valor)) + '), correspondente à sua cota no rateio das despesas da República Tocah do Coelho na competência de ' + mesTxt + ', ' +
-    'cujo descritivo geral segue abaixo, pelo que dou plena e geral quitação deste valor.</p>' +
-    // Descritivo geral da casa
-    '<div style="margin-top:18px;font-size:8pt;letter-spacing:1.4px;font-weight:bold;color:' + C.marca + '">DESCRITIVO GERAL DA CASA · ' + mesTxt.toUpperCase() + '</div>' +
-    '<table style="width:100%;margin-top:6px">' +
-    '<tr><td style="padding:7px 12px;border-bottom:2px solid ' + C.tinta + ';font-size:7.5pt;letter-spacing:1.2px;color:' + C.cinza + '">#</td>' +
-    '<td style="padding:7px 12px;border-bottom:2px solid ' + C.tinta + ';font-size:7.5pt;letter-spacing:1.2px;color:' + C.cinza + '">DESPESA DA CASA</td>' +
-    '<td style="padding:7px 12px;border-bottom:2px solid ' + C.tinta + ';font-size:7.5pt;letter-spacing:1.2px;color:' + C.cinza + ';text-align:right">VALOR</td></tr>' +
-    linhas +
-    '</table>' +
-    '<table style="width:100%;margin-top:6px">' +
-    totalLinha('Total das despesas fixas da casa', brlRecibo_(casa.totalFixo || 0), true) +
-    (casa.coletivos ? totalLinha('Gastos coletivos lançados no mês (' + casa.qtdColetivos + ')', brlRecibo_(casa.coletivos)) : '') +
-    (casa.moradores ? totalLinha('Moradores no rateio', String(casa.moradores)) : '') +
-    (casa.totalMoradores ? totalLinha('Total a pagar pela casa no mês (todos os moradores)', brlRecibo_(casa.totalMoradores)) : '') +
-    '</table>' +
-    // Cota paga
-    '<table style="width:100%;margin-top:16px;background:' + C.fundo + ';border-left:4px solid ' + C.marca + '"><tr>' +
-    '<td style="padding:12px 16px">' + rot('Cota paga por ' + escRecibo_(primeiroNome_(r.morador))) +
-    '<div style="font-size:8.5pt;color:' + C.cinza + ';margin-top:3px">Rateio do aluguel, contas, caixinha e acertos do mês conforme o quadro da casa.</div></td>' +
-    '<td style="padding:12px 16px;text-align:right;white-space:nowrap"><div style="font-size:15pt;font-weight:bold;color:' + C.marca + '">' + brlRecibo_(r.valor) + '</div></td>' +
-    '</tr></table>' +
-    (r.obs ? '<p style="margin:12px 0 0;color:' + C.cinza + '"><b style="color:' + C.tinta + '">Observações:</b> ' + escRecibo_(r.obs) + '</p>' : '') +
-    // Situação + assinatura
-    '<table style="width:100%;margin-top:30px"><tr>' +
-    '<td style="width:46%;vertical-align:bottom"><div style="border:1.5px solid ' + C.ok + ';color:' + C.ok + ';padding:10px 14px;display:inline-block">' +
-    '<div style="font-size:7.5pt;letter-spacing:1.2px">SITUAÇÃO</div><div style="font-size:11pt;font-weight:bold;margin-top:2px">QUITADO' + (vencData ? (noPrazo ? ' · NO PRAZO' : ' · COM ATRASO') : '') + '</div></div></td>' +
-    '<td style="width:54%;text-align:center;vertical-align:bottom">' +
-    '<div style="font-size:8.5pt;color:' + C.cinza + ';margin-bottom:26px">Campinas, ' + dataLongaRecibo_(r.emitidoEm) + '.</div>' +
-    '<div style="border-top:1px solid ' + C.tinta + ';margin:0 24px;padding-top:6px;font-weight:bold">' + escRecibo_(responsavel) + '</div>' +
-    '<div style="font-size:8.5pt;color:' + C.cinza + '">Responsável financeiro · República Tocah do Coelho</div></td>' +
-    '</tr></table>' +
-    // Autenticação
-    '<table style="width:100%;margin-top:30px;border-top:1px solid ' + C.regua + '"><tr>' +
-    '<td style="padding-top:10px;font-size:7.5pt;color:' + C.claro + ';line-height:1.5">' +
-    'Documento gerado eletronicamente pelo sistema da República Tocah do Coelho. A autenticidade pode ser conferida pelo código ao lado junto ao responsável financeiro. ' +
-    'Este recibo comprova pagamento entre moradores e não substitui nota fiscal.</td>' +
-    '<td style="padding-top:10px;text-align:right;width:150px;vertical-align:top">' + rot('Código de verificação') +
-    '<div style="font-family:Courier,monospace;font-size:11pt;font-weight:bold;letter-spacing:2px;margin-top:2px">' + codigo.replace(/(.{5})/, '$1-') + '</div></td>' +
-    '</tr></table>' +
+  var tab = function (linhas) { return '<table style="width:100%;border-collapse:collapse;table-layout:fixed">' + linhas + '</table>'; };
+
+  // Itens (despesas da casa)
+  var totalFixo = casa.totalFixo || 0;
+  var th = function (t, w, alinha) {
+    return '<td style="border:1px solid ' + C.borda + ';background:' + C.fundo + ';padding:3px 4px;font-family:Arial,Helvetica,sans-serif;font-size:5.8pt;color:' + C.rot + ';text-transform:uppercase;text-align:' + (alinha || 'left') + (w ? ';width:' + w : '') + '">' + t + '</td>';
+  };
+  var td = function (v, alinha) {
+    return '<td style="border-left:1px solid ' + C.borda + ';border-right:1px solid ' + C.borda + ';padding:3px 4px;font-size:8pt;text-align:' + (alinha || 'left') + '">' + v + '</td>';
+  };
+  var itensHtml = (casa.itens || []).map(function (it, i) {
+    var pct = totalFixo ? (Number(it[1]) / totalFixo * 100).toFixed(1).replace('.', ',') + '%' : '—';
+    return '<tr>' + td(String(i + 1).padStart(3, '0'), 'center') + td(escRecibo_(String(it[0]).toUpperCase())) + td('MÊS', 'center') + td('1,00', 'right') +
+      td(brlRecibo_(it[1]).replace('R$ ', ''), 'right') + td(brlRecibo_(it[1]).replace('R$ ', ''), 'right') + td(pct, 'right') + '</tr>';
+  }).join('');
+  var vazias = '';
+  for (var k = (casa.itens || []).length; k < 9; k += 1) vazias += '<tr>' + td('&nbsp;') + td('') + td('') + td('') + td('') + td('') + td('') + '</tr>';
+
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:9mm 10mm}' +
+    'body{font-family:"Times New Roman",Times,serif;color:' + C.tinta + ';font-size:8.6pt;margin:0}td{font-size:8.6pt}</style></head><body>' +
+
+    // ---------- CANHOTO ----------
+    tab('<tr>' +
+      '<td colspan="2" style="border:1px solid ' + C.borda + ';padding:4px 6px;font-size:7.6pt;line-height:1.35">Recebemos da <b>REPÚBLICA TOCAH DO COELHO</b> o recibo de pagamento indicado ao lado. ' +
+      'Emissão: ' + dataBrRecibo_(r.emitidoEm) + ' &nbsp; Pagador: ' + escRecibo_(nome) + ' &nbsp; Valor total: ' + brlRecibo_(r.valor) + '</td>' +
+      '<td rowspan="2" style="border:1px solid ' + C.borda + ';width:22%;text-align:center;vertical-align:middle;padding:4px">' +
+      '<div style="font-size:11pt;font-weight:bold;color:' + C.rot + '">RECIBO TOCAH</div><div style="font-weight:bold">' + numFmt + '</div><div style="font-weight:bold">Série 1</div></td></tr>' +
+      '<tr>' + cel('Data do recebimento', '&nbsp;', 'width:26%;height:22px') + cel('Identificação e assinatura do recebedor', '&nbsp;') + '</tr>') +
+    '<div style="border-top:1.2px dashed ' + C.cinza + ';margin:7px 0 6px"></div>' +
+
+    // ---------- CABEÇALHO ----------
+    tab('<tr>' +
+      '<td style="border:1px solid ' + C.borda + ';width:40%;padding:6px;vertical-align:top">' +
+      '<table style="border-collapse:collapse"><tr>' +
+      (logo ? '<td style="vertical-align:top;padding-right:7px"><img src="' + logo + '" style="width:62px;height:62px;border-radius:10px"></td>' : '') +
+      '<td style="vertical-align:top"><div style="font-size:11pt;font-weight:bold;line-height:1.15">REPÚBLICA TOCAH<br>DO COELHO</div>' +
+      '<div style="font-size:7pt;margin-top:4px;line-height:1.35">' + escRecibo_(endereco) + '<br>Resp. financeiro: ' + escRecibo_(responsavel) + (contato ? '<br>' + escRecibo_(contato) : '') + '</div></td>' +
+      '</tr></table></td>' +
+      '<td style="border:1px solid ' + C.borda + ';width:21%;text-align:center;vertical-align:top;padding:5px 4px">' +
+      '<div style="font-size:14pt;font-weight:bold;color:' + C.rot + ';letter-spacing:1px">RECIBO</div>' +
+      '<div style="font-size:7pt;line-height:1.2">Documento de recibo<br>de pagamento da casa</div>' +
+      '<table style="margin:5px auto 3px;border-collapse:collapse"><tr><td style="font-size:7pt;text-align:left;padding-right:6px;line-height:1.3">0 - COBRANÇA<br>1 - PAGAMENTO</td>' +
+      '<td style="border:1px solid ' + C.tinta + ';width:16px;height:16px;text-align:center;font-weight:bold">1</td></tr></table>' +
+      '<div style="font-weight:bold;font-size:9pt">' + numFmt + '</div><div style="font-weight:bold;font-size:9pt">SÉRIE 1</div><div style="font-weight:bold;font-size:9pt">FOLHA 1/1</div></td>' +
+      '<td style="border:1px solid ' + C.borda + ';vertical-align:top;padding:0">' +
+      '<div style="padding:6px 8px 3px">' + codigoDeBarrasHtml_(chave) + '</div>' +
+      '<div style="border-top:1px solid ' + C.borda + ';padding:2px 6px"><div style="font-family:Arial,sans-serif;font-size:5.8pt;color:' + C.rot + '">CHAVE DE VERIFICAÇÃO</div>' +
+      '<div style="font-weight:bold;font-size:8.6pt;letter-spacing:.5px;text-align:center;margin-top:1px">' + chave.replace(/(.{4})/g, '$1 ').trim() + '</div></div>' +
+      '<div style="border-top:1px solid ' + C.borda + ';padding:4px 6px;text-align:center;font-size:7.2pt;line-height:1.3">Consulta de autenticidade com o responsável financeiro<br>da República Tocah do Coelho · código <b>' + codigo.replace(/(.{5})/, '$1-') + '</b></div></td>' +
+      '</tr>') +
+    tab('<tr>' + cel('Natureza da operação', 'RATEIO DE ALUGUEL E DESPESAS DA CASA', 'width:61%') +
+      cel('Protocolo de confirmação', '<b>Pagamento confirmado por ' + escRecibo_(String(responsavel).split(' ')[0]) + '</b> · ' + dataBrRecibo_(r.emitidoEm) + ' ' + hora, 'text-align:center') + '</tr>') +
+    tab('<tr>' + cel('Competência', mesCap.toUpperCase()) + cel('Vencimento', vencData ? dataBrRecibo_(vencData) : '—') +
+      cel('Situação', '<b style="color:' + C.ok + '">QUITADO' + (vencData ? (noPrazo ? ' NO PRAZO' : ' COM ATRASO') : '') + '</b>') + '</tr>') +
+
+    // ---------- PAGADOR ----------
+    secao('PAGADOR / MORADOR') +
+    tab('<tr>' + cel('Nome', escRecibo_(nome.toUpperCase()), 'width:58%') + cel('Condição', 'MORADOR') + cel('Data da emissão', dataBrRecibo_(r.emitidoEm) + ' ' + hora) + '</tr>') +
+    tab('<tr>' + cel('Endereço', 'REPÚBLICA TOCAH DO COELHO · ' + escRecibo_(endereco.toUpperCase()), 'width:58%') + cel('Forma de pagamento', escRecibo_(r.forma.toUpperCase())) + cel('Data do pagamento', dataBrRecibo_(r.pagoEm)) + '</tr>') +
+
+    // ---------- CÁLCULO ----------
+    secao('CÁLCULO DO RATEIO') +
+    tab('<tr>' + cel('Total das despesas fixas da casa', brlRecibo_(totalFixo), 'text-align:right') +
+      cel('Gastos coletivos no mês', brlRecibo_(casa.coletivos || 0) + (casa.qtdColetivos ? ' (' + casa.qtdColetivos + ')' : ''), 'text-align:right') +
+      cel('Moradores no rateio', String(casa.moradores || '—'), 'text-align:right') +
+      cel('Cota média por morador', cotaMedia ? brlRecibo_(cotaMedia) : '—', 'text-align:right') + '</tr>' +
+      '<tr>' + cel('Total da casa no mês', brlRecibo_(casa.totalMoradores || totalFixo), 'text-align:right') +
+      cel('Ajustes da cota (acertos/gastos)', brlRecibo_(r.valor - (cotaMedia || r.valor)), 'text-align:right') +
+      cel('Desconto', '0,00', 'text-align:right') +
+      cel('Valor total do recibo', '<b style="font-size:10pt">' + brlRecibo_(r.valor) + '</b>', 'text-align:right;background:' + C.fundo) + '</tr>') +
+
+    // ---------- ITENS ----------
+    secao('DADOS DAS DESPESAS DA CASA') +
+    '<div style="position:relative">' +
+    (logo ? '<img src="' + logo + '" style="position:absolute;left:50%;top:20px;width:140px;height:140px;margin-left:-70px;border-radius:70px;opacity:.06">' : '') +
+    '<table style="width:100%;border-collapse:collapse;table-layout:fixed;border-bottom:1px solid ' + C.borda + '">' +
+    '<tr>' + th('Código', '7%', 'center') + th('Descrição da despesa', '41%') + th('Unid.', '7%', 'center') + th('Qtde.', '8%', 'right') +
+    th('Valor unit.', '13%', 'right') + th('Valor total', '13%', 'right') + th('% do total', '11%', 'right') + '</tr>' +
+    itensHtml + vazias + '</table></div>' +
+
+    // ---------- DADOS ADICIONAIS ----------
+    secao('DADOS ADICIONAIS') +
+    tab('<tr><td style="border:1px solid ' + C.borda + ';width:64%;vertical-align:top;padding:3px 6px;height:92px">' +
+      '<div style="font-family:Arial,sans-serif;font-size:5.8pt;color:' + C.rot + '">INFORMAÇÕES COMPLEMENTARES</div>' +
+      '<div style="font-size:7.8pt;line-height:1.4;margin-top:2px;text-align:justify">Declaro que recebi de ' + escRecibo_(nome) + ' a importância de ' + brlRecibo_(r.valor) +
+      ' (' + escRecibo_(valorPorExtenso_(r.valor)) + '), referente à sua cota no rateio do aluguel e das despesas comuns da casa na competência de ' + mesTxt + ', dando plena quitação deste valor.' +
+      (r.obs ? ' Obs.: ' + escRecibo_(r.obs) : '') + '</div>' +
+      '<div style="margin-top:14px;text-align:center"><div style="border-top:1px solid ' + C.tinta + ';width:62%;margin:0 auto;padding-top:2px;font-size:8pt;font-weight:bold">' + escRecibo_(responsavel) + '</div>' +
+      '<div style="font-size:6.8pt;color:' + C.cinza + '">Responsável financeiro · República Tocah do Coelho</div></div></td>' +
+      '<td style="border:1px solid ' + C.borda + ';vertical-align:top;padding:3px 6px">' +
+      '<div style="font-family:Arial,sans-serif;font-size:5.8pt;color:' + C.rot + '">RESERVADO À CASA</div>' +
+      '<div style="text-align:center;margin-top:10px"><div style="display:inline-block;border:2px solid ' + C.ok + ';color:' + C.ok + ';padding:4px 10px;font-family:Arial,sans-serif;font-weight:bold;font-size:10pt;letter-spacing:1px">PAGO</div></div>' +
+      '<div style="font-size:7pt;text-align:center;color:' + C.cinza + ';margin-top:8px;line-height:1.35">Documento sem valor fiscal.<br>Recibo de pagamento entre moradores.</div></td></tr>') +
+
+    '<table style="width:100%;margin-top:3px"><tr><td style="font-size:6.5pt;color:' + C.cinza + '">DATA E HORA DA EMISSÃO: ' + dataBrRecibo_(r.emitidoEm) + ' ' + hora + '</td>' +
+    '<td style="font-size:6.5pt;color:' + C.cinza + ';text-align:right">Emitido pelo app da República Tocah do Coelho</td></tr></table>' +
     '</body></html>';
+}
+
+/** Chave de verificação de 32 dígitos (ano+mês+número+código), só da casa. */
+function chaveRecibo_(r, codigo) {
+  var digitos = String(parseInt(codigo, 16));
+  var base = String(r.numero).replace(/\D/g, '') + Utilities.formatDate(r.pagoEm, 'America/Sao_Paulo', 'yyyyMMdd') + digitos;
+  return (base + '00000000000000000000000000000000').slice(0, 32);
+}
+
+/** Código de barras decorativo (desenhado com células da tabela) a partir da chave. */
+function codigoDeBarrasHtml_(chave) {
+  // Larguras relativas (barra, espaço, barra, espaço…) viram % para caber sempre na caixa.
+  var w = [2, 1, 1, 1];
+  String(chave).split('').forEach(function (d, i) {
+    var n = Number(d);
+    w.push(1 + (n % 3), 1 + ((n + i) % 2), 1 + (Math.floor(n / 3) % 2), 1 + (n % 2));
+  });
+  w.push(2, 1, 1);
+  var soma = w.reduce(function (a, b) { return a + b; }, 0);
+  var cels = w.map(function (x, i) {
+    return '<td style="width:' + (x / soma * 100).toFixed(3) + '%;padding:0;' + (i % 2 === 0 ? 'background:#1a1620' : '') + '"></td>';
+  }).join('');
+  return '<table style="border-collapse:collapse;height:34px;width:100%;table-layout:fixed"><tr style="height:34px">' + cels + '</tr></table>';
 }
 
 /** Data de vencimento do aluguel na competência (ex.: DEZ_2026, dia 12 → 12/12/2026). */
