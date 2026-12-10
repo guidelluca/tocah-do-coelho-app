@@ -15,7 +15,11 @@ function montar() {
     writeCells: async (name, ups) => ups.forEach((u) => { sheets[name][u.row - 1][u.col] = u.value; }),
     ensureSheetExists: async (n, h) => { sheets[n] ||= [h]; },
     readActiveFinanceSheetRows: async () => ({ activeSheet: 'DEZ_2026', rows: [] }),
-    fin: { ...fin, parseFinanceSnapshot: () => ({ residents: [{ nome: 'ALLAN', aluguel: '1200', luz: '130,37', caixinha: '60', dividas: '-25', total: '1365,37' }] }) },
+    fin: { ...fin, parseFinanceSnapshot: () => ({
+      residents: [{ nome: 'ALLAN', aluguel: '1200', luz: '130,37', caixinha: '60', dividas: '-25', total: '1365,37' }, { nome: 'RAMON', aluguel: '1300', total: '1400' }],
+      contas: [{ conta: 'água', valor: '664,27' }, { conta: 'luz', valor: '651,84' }, { conta: 'total', valor: '1316,11' }, { conta: 'moradores', valor: '5' }],
+      gastosColetivos: [{ quanto: '100' }, { quanto: '50,5' }],
+    }) },
     feedLib, getCell, toNumberLike: (v) => Number(String(v).replace(/\./g, '').replace(',', '.')), brl: (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`,
     push: {
       statusAluguel: async () => ({ pagos: Array.from(pagos) }),
@@ -38,7 +42,12 @@ test('emite recibo numerado com o total do quadro, avisa e para os lembretes', a
   assert.match(avisos[0].titulo, /Recibo nº 2026-0001/);
   const linha = sheets.Recibos[1];
   assert.equal(linha[10], 'PENDENTE');
-  assert.deepEqual(JSON.parse(linha[4]).map((x) => x[0]), ['Aluguel', 'Luz', 'Caixinha', 'Gastos e acertos do mês']);
+  const itens = JSON.parse(linha[4]);
+  assert.deepEqual(itens.casa.itens, [['Aluguel do imóvel', 2500], ['Água', 664.27], ['Luz', 651.84]]);
+  assert.equal(itens.casa.totalFixo, 3816.11);
+  assert.equal(itens.casa.coletivos, 150.5);
+  assert.equal(itens.casa.moradores, 2);
+  assert.equal(itens.cota, 1365.37);
   await assert.rejects(() => rec.emitir({ morador: 'ALLAN', admin: 'GUILHERME' }), /já tem o recibo/);
   await rec.cancelar({ numero: '2026-0001' });
   assert.ok(!pagos.has('ALLAN'));

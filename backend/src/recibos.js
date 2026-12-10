@@ -77,7 +77,29 @@ function createRecibos(deps) {
       const itens = ITENS.map(([k, rotulo]) => [rotulo, numero(r[k])]).filter(([, v]) => Math.abs(v) >= 0.005);
       porMorador[nome] = { total: numero(r.total), itens };
     });
-    return { activeSheet, mesNome, porMorador };
+    // Descritivo GERAL da casa no mês (vai no recibo de todo mundo): aluguel do imóvel + contas da casa.
+    const soma = (k) => (parsed.residents || []).reduce((t, r) => t + numero(r[k]), 0);
+    const casaItens = [];
+    const aluguelImovel = soma('aluguel');
+    if (aluguelImovel > 0) casaItens.push(['Aluguel do imóvel', Number(aluguelImovel.toFixed(2))]);
+    (parsed.contas || []).forEach((c) => {
+      const nomeConta = String(c.conta || '').trim();
+      const chave = nomeConta.toLowerCase();
+      if (!nomeConta || ['total', 'moradores', 'aluguel'].includes(chave)) return;
+      const v = numero(c.valor);
+      if (Math.abs(v) < 0.005) return;
+      casaItens.push([nomeConta.charAt(0).toUpperCase() + nomeConta.slice(1), Number(v.toFixed(2))]);
+    });
+    const coletivos = (parsed.gastosColetivos || []).reduce((t, g) => t + numero(g.quanto), 0);
+    const casa = {
+      itens: casaItens,
+      totalFixo: Number(casaItens.reduce((t, it) => t + it[1], 0).toFixed(2)),
+      coletivos: Number(coletivos.toFixed(2)),
+      qtdColetivos: (parsed.gastosColetivos || []).length,
+      moradores: Object.keys(porMorador).length,
+      totalMoradores: Number(Object.values(porMorador).reduce((t, m) => t + m.total, 0).toFixed(2)),
+    };
+    return { activeSheet, mesNome, porMorador, casa };
   }
 
   async function proximoNumero(lista, ano) {
@@ -115,7 +137,7 @@ function createRecibos(deps) {
   async function emitir({ morador: alvo, valor, pagoEm, forma, obs, admin }) {
     const nome = morador(alvo);
     if (!nome) throw Object.assign(new Error('Escolha o morador.'), { status: 400 });
-    const { activeSheet, mesNome, porMorador } = await quadroDoMes();
+    const { activeSheet, mesNome, porMorador, casa } = await quadroDoMes();
     const lista = await lerRecibos();
     const ja = lista.find((r) => r.mes === activeSheet && r.morador === nome && r.status !== 'CANCELADO');
     if (ja) throw Object.assign(new Error(`${nomeBonito(nome)} já tem o recibo nº ${ja.numero} deste mês. Cancele antes para emitir outro.`), { status: 409 });
@@ -125,7 +147,8 @@ function createRecibos(deps) {
     const data = /^\d{4}-\d{2}-\d{2}$/.test(String(pagoEm || '')) ? String(pagoEm) : hoje;
     const formaOk = FORMAS.includes(forma) ? forma : 'Pix';
     const num = await proximoNumero(lista, data.slice(0, 4));
-    const itens = porMorador[nome]?.itens || [];
+    // Recibo traz o descritivo geral da casa + a cota de quem pagou (não o detalhe individual).
+    const itens = { casa, cota: Number(v.toFixed(2)), cotaQuadro: porMorador[nome]?.total ?? null };
     const agora = new Date().toISOString();
     await appendRow(`${SHEET}!A:M`, [num, activeSheet, nome, Number(v.toFixed(2)), JSON.stringify(itens), data, formaOk, String(obs || '').slice(0, 200), agora, admin || '', 'PENDENTE', '', 'ATIVO']);
     // Recebeu: os lembretes de pagamento param para ele.
