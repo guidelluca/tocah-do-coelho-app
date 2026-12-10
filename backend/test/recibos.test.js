@@ -1,0 +1,49 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { createRecibos } = require('../src/recibos');
+const feedLib = require('../src/lib/feed');
+const fin = require('../src/lib/finance');
+
+function montar() {
+  const sheets = {};
+  const avisos = [];
+  const pagos = new Set();
+  const getCell = (r, i) => String((r || [])[i] ?? '').trim();
+  const rec = createRecibos({
+    readRangeOrEmpty: async (r) => sheets[r.split('!')[0]] || [],
+    appendRow: async (r, row) => { (sheets[r.split('!')[0]] ||= []).push(row); },
+    writeCells: async (name, ups) => ups.forEach((u) => { sheets[name][u.row - 1][u.col] = u.value; }),
+    ensureSheetExists: async (n, h) => { sheets[n] ||= [h]; },
+    readActiveFinanceSheetRows: async () => ({ activeSheet: 'DEZ_2026', rows: [] }),
+    fin: { ...fin, parseFinanceSnapshot: () => ({ residents: [{ nome: 'ALLAN', aluguel: '1200', luz: '130,37', caixinha: '60', dividas: '-25', total: '1365,37' }] }) },
+    feedLib, getCell, toNumberLike: (v) => Number(String(v).replace(/\./g, '').replace(',', '.')), brl: (v) => `R$ ${Number(v).toFixed(2).replace('.', ',')}`,
+    push: {
+      statusAluguel: async () => ({ pagos: Array.from(pagos) }),
+      marcarAluguelPago: async ({ usuario, pago }) => (pago ? pagos.add(usuario) : pagos.delete(usuario)),
+      notificar: async (n) => avisos.push(n),
+      depois: (fn) => fn(),
+    },
+    log: { info() {} },
+  });
+  return { rec, sheets, avisos, pagos };
+}
+
+test('emite recibo numerado com o total do quadro, avisa e para os lembretes', async () => {
+  const { rec, sheets, avisos, pagos } = montar();
+  const r = await rec.emitir({ morador: 'allan', pagoEm: '2026-12-10', forma: 'Pix', admin: 'GUILHERME' });
+  assert.equal(r.recibo.numero, '2026-0001');
+  assert.equal(r.recibo.valor, 1365.37);
+  assert.ok(pagos.has('ALLAN'));
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0].titulo, /Recibo nº 2026-0001/);
+  const linha = sheets.Recibos[1];
+  assert.equal(linha[10], 'PENDENTE');
+  assert.deepEqual(JSON.parse(linha[4]).map((x) => x[0]), ['Aluguel', 'Luz', 'Caixinha', 'Gastos e acertos do mês']);
+  await assert.rejects(() => rec.emitir({ morador: 'ALLAN', admin: 'GUILHERME' }), /já tem o recibo/);
+  await rec.cancelar({ numero: '2026-0001' });
+  assert.ok(!pagos.has('ALLAN'));
+  const r2 = await rec.emitir({ morador: 'ALLAN', valor: 1000, admin: 'GUILHERME' });
+  assert.equal(r2.recibo.numero, '2026-0002');
+  const p = await rec.painel();
+  assert.equal(p.moradores.find((m) => m.nome === 'ALLAN').recibo.numero, '2026-0002');
+});

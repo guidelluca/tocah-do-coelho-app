@@ -33,7 +33,7 @@ const TIPOS = {
 
 /* ---------------- PIN / sessão ---------------- */
 
-function useAdminSession() {
+export function useAdminSession() {
   const [token, setToken] = useState(null);
   useEffect(() => {
     AsyncStorage.getItem(TOKEN_KEY).then((t) => setToken(t || ''), () => setToken(''));
@@ -50,7 +50,7 @@ function useAdminSession() {
   return { token, save };
 }
 
-function PinGate({ onToken }) {
+export function PinGate({ onToken }) {
   const { spacing } = useTheme();
   const { toast, toastError } = useFeedback();
   const [status, setStatus] = useState(null);

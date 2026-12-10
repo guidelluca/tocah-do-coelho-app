@@ -11,6 +11,7 @@ const fin = require('./lib/finance');
 const feedLib = require('./lib/feed');
 const ciclo = require('./lib/ciclo');
 const { createNotificacoes } = require('./notificacoes');
+const { createRecibos } = require('./recibos');
 
 dotenv.config();
 
@@ -1216,6 +1217,17 @@ const getActions = {
     return push.statusAluguel();
   },
 
+  /** Admin: recebimentos do mês (quem pagou, valor, recibo). */
+  async getRecibosPainel(query) {
+    await requireAdmin(query);
+    return recibos.painel();
+  },
+
+  /** Morador: os recibos dele. */
+  async getMeusRecibos(query) {
+    return recibos.meus(query.usuario);
+  },
+
   async getTaskRatings({ strict, actor, history }) {
     const wk = weekKey();
     const rows = await readRangeOrEmpty(`${RATINGS_SHEET}!A:H`);
@@ -1704,6 +1716,26 @@ const postActions = {
 
   async pushPreferencias(body) {
     return { ...(await push.preferencias({ endpoint: body.endpoint, prefs: body.prefs })), message: 'Preferências salvas.' };
+  },
+
+  /** Admin confirma que recebeu o aluguel de um morador: nasce o recibo (PDF por e-mail via Apps Script). */
+  async emitirRecibo(body) {
+    const admin = await requireAdmin(body);
+    const r = await recibos.emitir({ morador: body.morador, valor: body.valor, pagoEm: body.pagoEm, forma: body.forma, obs: body.obs, admin });
+    bump('finance');
+    return r;
+  },
+
+  async cancelarRecibo(body) {
+    await requireAdmin(body);
+    const r = await recibos.cancelar({ numero: body.numero });
+    bump('finance');
+    return r;
+  },
+
+  async reenviarRecibo(body) {
+    await requireAdmin(body);
+    return recibos.reenviar({ numero: body.numero });
   },
 
   async marcarAluguelPago(body) {
@@ -2348,6 +2380,8 @@ const push = createNotificacoes({
   toNumberLike,
   brl,
 });
+
+const recibos = createRecibos({ readRangeOrEmpty, appendRow, writeCells, ensureSheetExists, readActiveFinanceSheetRows, fin, feedLib, getCell, toNumberLike, brl, push });
 
 const ACOES_FINANCAS = new Set(['addFinanceEntry', 'addCollectiveExpense', 'addHouseExpense', 'addSettlements', 'addCaixinhaEntry', 'updateFinanceEntry', 'updateCollectiveExpense']);
 

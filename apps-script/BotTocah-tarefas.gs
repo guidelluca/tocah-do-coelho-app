@@ -118,7 +118,12 @@ function abrirMenuBotTarefas() {
       .addItem('Só tarefas (tarefa, lixo, máquina, escala)', 'testeNotificacoesTarefas')
       .addItem('Só casa (Nilde e feed)', 'testeNotificacoesCasa');
 
+  var recibosMenu = ui.createMenu('🧾 Recibos de aluguel')
+      .addItem('Enviar recibos pendentes agora', 'enviarRecibosAgora')
+      .addItem('Teste: recibo de exemplo só para mim', 'testeReciboExemplo');
+
   ui.createMenu('Bot Tarefas')
+      .addSubMenu(recibosMenu)
       .addSubMenu(testesPush)
       .addSubMenu(escala)
       .addSubMenu(apresentacao)
@@ -1945,6 +1950,12 @@ function tickAvaliacaoTocah() {
     verificarNovosGastos_();
   } catch (e) {
     registrarLog('ERRO avisos de gastos', String(e));
+  }
+  try {
+    // Recibos de aluguel confirmados no app: manda o PDF por e-mail (Recibos.gs).
+    if (typeof enviarRecibosPendentes_ === 'function') enviarRecibosPendentes_();
+  } catch (e) {
+    registrarLog('ERRO recibos', String(e));
   }
   try {
     if (Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'u') === '1') limparMarcasAntigas_();

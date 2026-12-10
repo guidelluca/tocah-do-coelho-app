@@ -7,6 +7,7 @@ import { CaixinhaSheet } from '../components/CaixinhaSheet';
 import { MyTaskCard } from '../components/MyTaskCard';
 import { MaquinaCard } from '../components/MaquinaCard';
 import { AluguelPago } from '../components/AluguelPago';
+import { MeuRecibo, RecebimentosCard } from '../components/Recebimentos';
 import { PushConviteCard, PushSheet } from '../components/PushSheet';
 import { RemoteImage } from '../components/RemoteImage';
 import { AppText, Avatar, BottomSheet, Card, Divider, Icon, IconButton, ListRow, MoneyText, PressableScale, SectionHeader, SkeletonCard, StatusPill } from '../components/ui';
@@ -110,6 +111,7 @@ export function HomeScreen() {
             {fin.isActive === false && !!fin.mesReferencia && <StatusPill label="Mês antigo" tone="warning" />}
             {fin.isActive !== false && !!fechaDia && <StatusPill icon="table-lock" label={fechaLabel} tone={fechaFalta != null && fechaFalta <= 2 && fechaFalta >= 0 ? 'warning' : 'neutral'} />}
           </View>
+          {!!myRow && fin.isActive !== false && <MeuRecibo resident={resident} mes={sheet} />}
           {!!myRow && fin.isActive !== false && !!due && due.daysLeft <= 7 && <AluguelPago resident={resident} />}
           {!!myRow && (
             <View style={[styles.rowBetween, { marginTop: spacing.md }]}>
@@ -119,6 +121,9 @@ export function HomeScreen() {
           )}
         </Card>
       )}
+
+      {/* ADMIN: quem pagou o aluguel do mês + recibos */}
+      <RecebimentosCard resident={resident} />
 
       {/* SUA TAREFA */}
       <PushConviteCard key={pushVersao} onOpen={() => setPushOpen(true)} />
