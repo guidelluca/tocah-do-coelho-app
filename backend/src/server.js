@@ -12,6 +12,7 @@ const feedLib = require('./lib/feed');
 const ciclo = require('./lib/ciclo');
 const { createNotificacoes } = require('./notificacoes');
 const { createRecibos } = require('./recibos');
+const { pixCopiaECola } = require('./lib/pix');
 
 dotenv.config();
 
@@ -1230,6 +1231,64 @@ const getActions = {
     return recibos.meus(query.usuario);
   },
 
+  /** Tela "Comprovantes" do app: comprovantes da casa, com a situação de quem pergunta. */
+  async getComprovantes(query) {
+    return recibos.listar(query.usuario);
+  },
+
+  /** QR do comprovante: confere autenticidade (público, só dados gerais). */
+  async verificarComprovante(query) {
+    return recibos.verificar({ numero: query.numero, codigo: query.codigo });
+  },
+
+  /** Pix copia e cola com o valor do aluguel de quem pergunta (Config: chavePix, pixNome, pixCidade). */
+  async getPix(query) {
+    const cfg = await readConfig();
+    const chave = String(cfg.chavePix || '').trim();
+    if (!chave) return { ok: true, disponivel: false };
+    const nome = feedLib.canonicalResident(query.usuario);
+    const q = await recibos.quadroDoMes();
+    const total = q.porMorador[nome]?.total;
+    if (!(total > 0)) return { ok: true, disponivel: false };
+    const ref = fin.parseMonthSheetTitle(q.activeSheet);
+    const mesCurto = q.mesNome.split(' de ')[0];
+    const txid = `TOCAH${ref ? ref.year + String(ref.monthIdx + 1).padStart(2, '0') : ''}${nome}`.slice(0, 25);
+    return {
+      ok: true,
+      disponivel: true,
+      valor: total,
+      mes: q.activeSheet,
+      mesNome: q.mesNome,
+      favorecido: String(cfg.pixNome || 'Guilherme de Luca Santos'),
+      payload: pixCopiaECola({ chave, nome: cfg.pixNome || 'Guilherme de Luca Santos', cidade: cfg.pixCidade || 'Campinas', valor: total, txid, descricao: `Aluguel ${mesCurto}` }),
+    };
+  },
+
+  /** Apps Script (segredo): prévia do comprovante para o admin conferir no dia 14. */
+  async getPreviaComprovante(query) {
+    await exigirSegredoScript(query.segredo);
+    return recibos.previa();
+  },
+
+  /** Apps Script (segredo): extrato anual por morador (janeiro, ano anterior). */
+  async getExtratoAnual(query) {
+    await exigirSegredoScript(query.segredo);
+    const ano = Number(query.ano) || new Date().getFullYear() - 1;
+    const titles = await getSpreadsheetTitles();
+    const meses = [];
+    for (let m = 0; m < 12; m += 1) {
+      const title = titles.find((t) => {
+        const r = fin.parseMonthSheetTitle(t);
+        return r && r.year === ano && r.monthIdx === m;
+      });
+      if (!title) continue;
+      const rows = await readRange(a1RangeForSheet(title, 'A:Z'));
+      const q = await recibos.quadroDoMes({ activeSheet: title, rows });
+      meses.push({ mes: title, mesNome: q.mesNome, casa: { itens: q.casa.itens, totalFixo: q.casa.totalFixo, coletivos: q.casa.coletivos, totalMoradores: q.casa.totalMoradores }, moradores: Object.fromEntries(Object.entries(q.porMorador).map(([n, v]) => [n, { total: v.total, partes: v.partes }])) });
+    }
+    return { ok: true, ano, meses };
+  },
+
   async getTaskRatings({ strict, actor, history }) {
     const wk = weekKey();
     const rows = await readRangeOrEmpty(`${RATINGS_SHEET}!A:H`);
@@ -2416,6 +2475,13 @@ async function readPreviousFinanceSheetRows(activeSheet) {
   });
   if (!title) return null;
   return { sheet: title, rows: await readRange(a1RangeForSheet(title, 'A:Z')) };
+}
+
+/** Ações que só o Apps Script pode chamar: confere o segredo da aba Config. */
+async function exigirSegredoScript(recebido) {
+  let segredo = await push.segredoScript();
+  if (!segredo || !safeEqual(String(recebido || ''), segredo)) segredo = await push.segredoScript({ fresh: true });
+  if (!segredo || !safeEqual(String(recebido || ''), segredo)) throw httpError(403, 'Segredo inválido.');
 }
 
 const recibos = createRecibos({

@@ -19,6 +19,10 @@ import { ensureConfig } from './src/services/api';
 import { FeedbackProvider } from './src/components/ui';
 import { FirstRunGate } from './src/components/FirstRunGate';
 import { PushGate } from './src/components/PushGate';
+import { VerificacaoComprovante, pedidoDeVerificacao } from './src/components/Comprovantes';
+
+// QR do comprovante abre o app com ?verificar=…: mostra a conferência por cima de tudo.
+const PEDIDO_VERIFICACAO = pedidoDeVerificacao();
 import { AppNavigator } from './src/navigation/AppNavigator';
 
 /**
@@ -75,8 +79,9 @@ function Root() {
           <AppNavigator />
         </View>
       </View>
-      <PushGate />
-      <FirstRunGate />
+      {!PEDIDO_VERIFICACAO && <PushGate />}
+      {!PEDIDO_VERIFICACAO && <FirstRunGate />}
+      {!!PEDIDO_VERIFICACAO && <VerificacaoComprovante pedido={PEDIDO_VERIFICACAO} />}
       <ConfigBootstrap />
       <UpdateBanner />
       <PushBridge navigationRef={navigationRef} />

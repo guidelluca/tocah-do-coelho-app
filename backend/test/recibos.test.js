@@ -93,3 +93,29 @@ test('comprovante automático no dia 15 (uma vez só, sem duplicar a entrada da 
   assert.equal(sheets.Caixinha.filter((l) => l[1] === 'entrada dezembro').length, 1);
   assert.equal((await rec.automatico(new Date('2026-12-15T16:00:00Z'))).pulado, 'já emitido');
 });
+
+test('prévia não grava nada; verificação confere o código; lista traz a situação do morador', async () => {
+  const { rec, sheets } = montar();
+  const antes = sheets.Caixinha.length;
+  const p = await rec.previa(new Date('2026-12-14T13:00:00Z'));
+  assert.equal(p.previa, true);
+  assert.equal(sheets.Caixinha.length, antes);
+  assert.ok(!sheets.Comprovantes || sheets.Comprovantes.length === 1);
+  await rec.emitir({ morador: 'ALLAN', admin: 'GUILHERME' });
+  const r = await rec.emitirComprovante({ valor: 2500, pagoEm: '2026-12-15', caixinha: 300, admin: 'GUILHERME' });
+  const { codigoVerificacao } = require('../src/recibos');
+  const cod = codigoVerificacao({ numero: r.comprovante.numero, morador: 'CASA', valor: 2500, pagoEm: '2026-12-15' });
+  assert.equal(cod.length, 10);
+  assert.equal((await rec.verificar({ numero: '2026-12', codigo: cod })).valido, true);
+  assert.equal((await rec.verificar({ numero: '2026-12', codigo: 'ABCDE12345' })).valido, false);
+  const l = await rec.listar('allan');
+  assert.equal(l.comprovantes[0].minhaSituacao, 'CONFIRMADO');
+  assert.equal(l.comprovantes[0].meuTotal, 1365.37);
+});
+
+test('pix copia e cola tem CRC válido', () => {
+  const { pixCopiaECola, crc16 } = require('../src/lib/pix');
+  const p = pixCopiaECola({ chave: 'a@b.com', nome: 'Guilherme', cidade: 'Campinas', valor: 10, txid: 'X1' });
+  assert.equal(crc16(p.slice(0, -4)), p.slice(-4));
+  assert.match(p, /5405 ?10\.00/.source ? /540510\.00/ : /x/);
+});

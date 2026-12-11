@@ -8,6 +8,7 @@ import { MyTaskCard } from '../components/MyTaskCard';
 import { MaquinaCard } from '../components/MaquinaCard';
 import { AluguelPago } from '../components/AluguelPago';
 import { MeuRecibo, RecebimentosCard } from '../components/Recebimentos';
+import { ComprovantesSheet, PixAluguel } from '../components/Comprovantes';
 import { PushConviteCard, PushSheet } from '../components/PushSheet';
 import { RemoteImage } from '../components/RemoteImage';
 import { AppText, Avatar, BottomSheet, Card, Divider, Icon, IconButton, ListRow, MoneyText, PressableScale, SectionHeader, SkeletonCard, StatusPill } from '../components/ui';
@@ -49,6 +50,7 @@ export function HomeScreen() {
   const [rentRow, setRentRow] = useState(null);
   const [caixinhaOpen, setCaixinhaOpen] = useState(false);
   const [pushOpen, setPushOpen] = useState(false);
+  const [comprovantesOpen, setComprovantesOpen] = useState(false);
   const [pushVersao, setPushVersao] = useState(0);
   const [rulesOpen, setRulesOpen] = useState(false);
 
@@ -112,7 +114,11 @@ export function HomeScreen() {
             {fin.isActive !== false && !!fechaDia && <StatusPill icon="table-lock" label={fechaLabel} tone={fechaFalta != null && fechaFalta <= 2 && fechaFalta >= 0 ? 'warning' : 'neutral'} />}
           </View>
           {!!myRow && fin.isActive !== false && <MeuRecibo resident={resident} mes={sheet} />}
+          {!!myRow && fin.isActive !== false && !!due && due.daysLeft <= 7 && <PixAluguel resident={resident} />}
           {!!myRow && fin.isActive !== false && !!due && due.daysLeft <= 7 && <AluguelPago resident={resident} />}
+          <AppText variant="captionStrong" color="primary" onPress={() => setComprovantesOpen(true)} style={{ marginTop: 12 }} accessibilityRole="button">
+            🧾 Comprovantes da casa
+          </AppText>
           {!!myRow && (
             <View style={[styles.rowBetween, { marginTop: spacing.md }]}>
               <AppText variant="captionStrong" color="primary">Ver composição do aluguel</AppText>
@@ -202,6 +208,7 @@ export function HomeScreen() {
       </Card>
 
       <RentDetailSheet residentRow={rentRow} sheetTitle={sheet} onClose={() => setRentRow(null)} />
+      <ComprovantesSheet visible={comprovantesOpen} onClose={() => setComprovantesOpen(false)} resident={resident} />
       <PushSheet visible={pushOpen} onClose={() => { setPushOpen(false); setPushVersao((v) => v + 1); }} onChange={() => setPushVersao((v) => v + 1)} />
       <CaixinhaSheet visible={caixinhaOpen} onClose={() => setCaixinhaOpen(false)} saldo={caixinha.data?.saldo} />
       <BottomSheet visible={rulesOpen} onClose={() => setRulesOpen(false)} title="Regras da casa">

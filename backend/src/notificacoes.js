@@ -716,7 +716,7 @@ function createNotificacoes(deps) {
       const titulo = faltam === 1 ? `🏠 Amanhã é dia de pagar o aluguel` : ultimo.id === 'paga-0d' ? `🏠 Último lembrete: aluguel de ${mes} vence hoje` : `🏠 Hoje é dia de pagar o aluguel`;
       montar = (nome) => (pagos.has(nome) ? null : {
         titulo,
-        corpo: [totalTxt(nome), faltam === 1 ? `Vence amanhã, dia ${diaPagar}.` : `Vence hoje, dia ${diaPagar}${n ? ` (${n})` : ''}.`, 'Já pagou? Toque em "Já paguei" no app e os lembretes param.'].filter(Boolean).join(' · '),
+        corpo: [totalTxt(nome), faltam === 1 ? `Vence amanhã, dia ${diaPagar}.` : `Vence hoje, dia ${diaPagar}${n ? ` (${n})` : ''}.`, cfg.chavePix ? 'Toque para copiar o Pix no app.' : '', 'Já pagou? Toque em "Já paguei" no app e os lembretes param.'].filter(Boolean).join(' · '),
       });
     }
     await paraCadaMorador(nomes, montar, { categoria: 'aluguel', abrir: 'Inicio', tag: ultimo.tipo === 'fecha' ? 'aluguel-fecha' : 'aluguel-paga', ttl: 6 * 3600 });

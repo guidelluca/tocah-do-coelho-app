@@ -28,6 +28,15 @@ const ITENS = [
   ['dividas', 'Gastos e acertos do mês'],
 ];
 
+/** Mesmo código de verificação do PDF (Apps Script codigoRecibo_): SHA-256 dos dados, 5 bytes em hex. */
+function codigoVerificacao({ numero, morador, valor, pagoEm }) {
+  const crypto = require('crypto');
+  const iso = String(pagoEm || '').slice(0, 10);
+  const dataBr = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split('-').reverse().join('/') : String(pagoEm || '');
+  const base = [String(numero), String(morador), Number(valor || 0).toFixed(2), dataBr].join('|');
+  return crypto.createHash('sha256').update(base, 'utf8').digest().subarray(0, 5).toString('hex').toUpperCase();
+}
+
 function createRecibos(deps) {
   const { readRangeOrEmpty, appendRow, writeCells, ensureSheetExists, readActiveFinanceSheetRows, readPreviousFinanceSheetRows, readConfig, fin, feedLib, getCell, toNumberLike, brl, push, log = console } = deps;
   const morador = (v) => feedLib.canonicalResident(v);
@@ -114,7 +123,13 @@ function createRecibos(deps) {
       // Contas da casa que algum morador pagou direto (sai do total dele, não passa pelo responsável).
       contasPagasMoradores: Number((-soma('contaQuePaga')).toFixed(2)),
     };
-    return { activeSheet, mesNome, porMorador, casa };
+    // Anexo (folha 2): gastos coletivos e acertos individuais do mês, como estão no quadro.
+    const curto = (t) => String(t || '').split(' | ')[0].trim().slice(0, 70);
+    const anexo = {
+      coletivos: (parsed.gastosColetivos || []).filter((g) => numero(g.quanto)).map((g) => [morador(g.quem) || String(g.quem || ''), numero(g.quanto), String(g.oQue || ''), curto(g.obs)]),
+      acertos: (parsed.acertosIndividuais || []).filter((a) => numero(a.deveQuanto)).map((a) => [morador(a.quem) || String(a.quem || ''), numero(a.deveQuanto), morador(a.paraQuem) || String(a.paraQuem || ''), curto(a.obs)]),
+    };
+    return { activeSheet, mesNome, porMorador, casa, anexo };
   }
 
   async function proximoNumero(lista, ano) {
@@ -206,7 +221,7 @@ function createRecibos(deps) {
   /* ---------- Comprovante geral da casa: pagamento à imobiliária + aporte na caixinha ---------- */
 
   const CSHEET = 'Comprovantes';
-  const CHEADER = ['numero', 'mes', 'imobiliaria', 'valorImobiliaria', 'pagoEm', 'forma', 'caixinhaAdicionado', 'caixinhaAnterior', 'caixinhaNovo', 'dados', 'obs', 'emitidoEm', 'emitidoPor', 'email', 'enviadoEm', 'status'];
+  const CHEADER = ['numero', 'mes', 'imobiliaria', 'valorImobiliaria', 'pagoEm', 'forma', 'caixinhaAdicionado', 'caixinhaAnterior', 'caixinhaNovo', 'dados', 'obs', 'emitidoEm', 'emitidoPor', 'email', 'enviadoEm', 'status', 'arquivo'];
   const CC = Object.fromEntries(CHEADER.map((h, i) => [h, i]));
   let cpronto = false;
 
@@ -215,7 +230,7 @@ function createRecibos(deps) {
       await ensureSheetExists(CSHEET, CHEADER);
       cpronto = true;
     }
-    const rows = await readRangeOrEmpty(`${CSHEET}!A:P`, { fresh: true });
+    const rows = await readRangeOrEmpty(`${CSHEET}!A:Q`, { fresh: true });
     return rows.slice(1).map((r, i) => ({
       row: i + 2,
       numero: getCell(r, CC.numero),
@@ -235,6 +250,14 @@ function createRecibos(deps) {
       caixinhaNovo: numero(getCell(r, CC.caixinhaNovo)),
       email: getCell(r, CC.email),
       status: getCell(r, CC.status) || 'ATIVO',
+      arquivo: getCell(r, CC.arquivo),
+      moradores: (() => {
+        try {
+          return (JSON.parse(getCell(r, CC.dados) || '{}').moradores || []).map((m) => ({ nome: m.nome, total: m.total, situacao: m.situacao }));
+        } catch {
+          return [];
+        }
+      })(),
     })).filter((c) => c.numero);
   }
 
@@ -255,11 +278,11 @@ function createRecibos(deps) {
     };
   }
 
-  async function emitirComprovante({ imobiliaria, valor, pagoEm, forma, caixinha, lancarCaixinha = true, obs, admin, automatico = false }) {
-    const { activeSheet, mesNome, porMorador, casa } = await quadroDoMes();
+  async function emitirComprovante({ imobiliaria, valor, pagoEm, forma, caixinha, lancarCaixinha = true, obs, admin, automatico = false, previa = false }) {
+    const { activeSheet, mesNome, porMorador, casa, anexo } = await quadroDoMes();
     const lista = await lerComprovantes();
     const ja = lista.find((c) => c.mes === activeSheet && c.status !== 'CANCELADO');
-    if (ja) throw Object.assign(new Error(`O comprovante de ${mesNome} já foi emitido (nº ${ja.numero}). Cancele antes para emitir outro.`), { status: 409 });
+    if (ja && !previa) throw Object.assign(new Error(`O comprovante de ${mesNome} já foi emitido (nº ${ja.numero}). Cancele antes para emitir outro.`), { status: 409 });
     const v = numero(valor);
     if (!(v > 0)) throw Object.assign(new Error('Informe quanto foi pago à imobiliária.'), { status: 400 });
     const cx = Math.max(0, numero(caixinha));
@@ -275,7 +298,7 @@ function createRecibos(deps) {
     const saldoAgora = await saldoCaixinha();
     // "Já lancei": o aporte já está no saldo da planilha → anterior = saldo − aporte.
     const anterior = Number((lancarCaixinha ? saldoAgora : saldoAgora - cx).toFixed(2));
-    if (lancarCaixinha && cx > 0) {
+    if (lancarCaixinha && cx > 0 && !previa) {
       const [a, m, d] = data.split('-');
       await appendRow('Caixinha!A:D', [`${d}/${m}`, `entrada ${mesNome.split(' de ')[0].toLowerCase()}`, Number(cx.toFixed(2)), `comprovante nº ${numFinal}`]);
     }
@@ -305,10 +328,17 @@ function createRecibos(deps) {
         if (d[3] && ref && Number(d[3].length === 2 ? `20${d[3]}` : d[3]) !== ref.year) return;
         movCaixinha.push([`${d[1].padStart(2, '0')}/${mm}`, getCell(l, 1), numero(getCell(l, 2))]);
       });
+      if (previa && lancarCaixinha && cx > 0) {
+        const [, m2, d2] = data.split('-');
+        movCaixinha.push([`${d2}/${m2}`, `entrada ${mesNome.split(' de ')[0].toLowerCase()} (prevista)`, cx]);
+      }
     } catch {}
-    const dados = { casa, moradores, mesNome, competencia: activeSheet, lancouCaixinha: !!(lancarCaixinha && cx > 0), automatico: !!automatico, anteriorMes, movCaixinha };
+    const dados = { casa, moradores, mesNome, competencia: activeSheet, lancouCaixinha: !!(lancarCaixinha && cx > 0), automatico: !!automatico, anteriorMes, movCaixinha, anexo };
     const agora = new Date().toISOString();
-    await appendRow(`${CSHEET}!A:P`, [numFinal, activeSheet, imob, Number(v.toFixed(2)), data, formaOk, Number(cx.toFixed(2)), anterior, novo, JSON.stringify(dados), String(obs || '').slice(0, 200), agora, admin || '', 'PENDENTE', '', 'ATIVO']);
+    if (previa) {
+      return { ok: true, previa: true, comprovante: { numero: numFinal, mes: activeSheet, imobiliaria: imob, valor: v, pagoEm: data, forma: formaOk, caixinhaAdicionado: cx, caixinhaAnterior: anterior, caixinhaNovo: novo, dados, obs: String(obs || ''), emitidoEm: agora } };
+    }
+    await appendRow(`${CSHEET}!A:Q`, [numFinal, activeSheet, imob, Number(v.toFixed(2)), data, formaOk, Number(cx.toFixed(2)), anterior, novo, JSON.stringify(dados), String(obs || '').slice(0, 200), agora, admin || '', 'PENDENTE', '', 'ATIVO', '']);
 
     const dataBr = data.split('-').reverse().join('/');
     const mesCurto = mesNome.split(' de ')[0].toLowerCase();
@@ -360,9 +390,19 @@ function createRecibos(deps) {
     const { activeSheet } = await readActiveFinanceSheetRows();
     const ref = fin.parseMonthSheetTitle?.(activeSheet);
     if (!ref || ref.year !== Number(p.year) || ref.monthIdx !== Number(p.month) - 1) return { ok: true, pulado: 'mês aberto não é o atual' };
-    const { atual, sugestao, mesNome } = await comprovanteDoMes();
+    const { atual } = await comprovanteDoMes();
     if (atual) return { ok: true, pulado: 'já emitido' };
-    if (!(sugestao.valor > 0)) return { ok: true, pulado: 'sem valor de aluguel no quadro' };
+    const args = await argumentosAutomaticos(cfg, p, dia);
+    if (!args) return { ok: true, pulado: 'sem valor de aluguel no quadro' };
+    const r = await emitirComprovante(args);
+    log.info?.(`[comprovante automático] ${r.comprovante.numero}`);
+    return r;
+  }
+
+  /** Os mesmos dados que o envio automático do dia 15 usaria (valor, caixinha já lançada ou não…). */
+  async function argumentosAutomaticos(cfg, p, dia) {
+    const { sugestao, mesNome } = await comprovanteDoMes();
+    if (!(sugestao.valor > 0)) return null;
     // A entrada da caixinha do mês já foi lançada à mão? Então não lança de novo.
     const mesCurto = mesNome.split(' de ')[0].toLowerCase();
     const sem = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -370,7 +410,7 @@ function createRecibos(deps) {
     const ja = linhas.slice(-30).find((r) => sem(getCell(r, 1)).includes('entrada') && sem(getCell(r, 1)).includes(sem(mesCurto)) && numero(getCell(r, 2)) > 0);
     const caixinha = ja ? numero(getCell(ja, 2)) : sugestao.caixinha;
     const data = `${p.year}-${String(p.month).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
-    const r = await emitirComprovante({
+    return {
       imobiliaria: sugestao.imobiliaria,
       valor: Number(cfg.valorImobiliaria) > 0 ? Number(cfg.valorImobiliaria) : sugestao.valor,
       pagoEm: data,
@@ -380,12 +420,50 @@ function createRecibos(deps) {
       obs: 'Emitido automaticamente no dia ' + dia + '.',
       admin: 'GUILHERME',
       automatico: true,
-    });
-    log.info?.(`[comprovante automático] ${r.comprovante.numero}`);
-    return r;
+    };
   }
 
-  return { painel, meus, emitir, cancelar, reenviar, comprovanteDoMes, automatico, emitirComprovante, cancelarComprovante, reenviarComprovante, FORMAS, SHEET, HEADER };
+  /** Prévia do comprovante do mês aberto, como sairia no dia do envio (não grava nada). */
+  async function previa(now = new Date()) {
+    const cfg = (readConfig ? await readConfig() : {}) || {};
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: 'numeric', day: 'numeric' })
+      .formatToParts(now).map((x) => [x.type, x.value]));
+    const dia = Math.min(28, Math.max(1, Number(cfg.diaComprovante) || 15));
+    const args = await argumentosAutomaticos(cfg, p, dia);
+    if (!args) throw Object.assign(new Error('O quadro do mês ainda não tem o valor do aluguel.'), { status: 400 });
+    return emitirComprovante({ ...args, obs: 'PRÉVIA — conferência antes do envio do dia ' + dia + '.', previa: true });
+  }
+
+  /** Conferência pública de autenticidade (QR do comprovante): só dados gerais, nada pessoal. */
+  async function verificar({ numero: num, codigo }) {
+    const lista = await lerComprovantes();
+    const c = lista.find((x) => x.numero === String(num || ''));
+    if (!c) return { ok: true, valido: false, motivo: 'Documento não encontrado.' };
+    const esperado = codigoVerificacao({ numero: c.numero, morador: 'CASA', valor: c.valorImobiliaria, pagoEm: c.pagoEm });
+    const bate = String(codigo || '').replace(/[^0-9A-F]/gi, '').toUpperCase() === esperado;
+    return {
+      ok: true,
+      valido: bate && c.status !== 'CANCELADO',
+      cancelado: c.status === 'CANCELADO',
+      motivo: !bate ? 'O código não confere com o documento.' : c.status === 'CANCELADO' ? 'Este comprovante foi cancelado.' : '',
+      documento: bate ? { numero: c.numero, mes: c.mes, imobiliaria: c.imobiliaria, valor: c.valorImobiliaria, pagoEm: c.pagoEm, caixinhaNovo: c.caixinhaNovo } : null,
+    };
+  }
+
+  /** Lista para a tela "Comprovantes" do app (com a situação de quem pergunta). */
+  async function listar(usuario) {
+    const nome = morador(usuario);
+    const lista = await lerComprovantes();
+    return {
+      ok: true,
+      comprovantes: lista.filter((c) => c.status !== 'CANCELADO').reverse().slice(0, 24).map((c) => ({
+        numero: c.numero, mes: c.mes, imobiliaria: c.imobiliaria, valor: c.valorImobiliaria, pagoEm: c.pagoEm, caixinhaNovo: c.caixinhaNovo,
+        arquivo: c.arquivo || '', enviado: c.email === 'ENVIADO', minhaSituacao: (c.moradores || []).find((m) => m.nome === nome)?.situacao || '', meuTotal: (c.moradores || []).find((m) => m.nome === nome)?.total ?? null,
+      })),
+    };
+  }
+
+  return { painel, meus, emitir, cancelar, reenviar, comprovanteDoMes, automatico, previa, verificar, listar, quadroDoMes, emitirComprovante, cancelarComprovante, reenviarComprovante, FORMAS, SHEET, HEADER };
 }
 
-module.exports = { createRecibos, RECIBOS_HEADER: HEADER };
+module.exports = { createRecibos, codigoVerificacao, RECIBOS_HEADER: HEADER };
