@@ -336,7 +336,7 @@ function createRecibos(deps) {
     const dados = { casa, moradores, mesNome, competencia: activeSheet, lancouCaixinha: !!(lancarCaixinha && cx > 0), automatico: !!automatico, anteriorMes, movCaixinha, anexo };
     const agora = new Date().toISOString();
     if (previa) {
-      return { ok: true, previa: true, comprovante: { numero: numFinal, mes: activeSheet, imobiliaria: imob, valor: v, pagoEm: data, forma: formaOk, caixinhaAdicionado: cx, caixinhaAnterior: anterior, caixinhaNovo: novo, dados, obs: String(obs || ''), emitidoEm: agora } };
+      return { ok: true, previa: true, comprovante: { numero: numFinal, mes: activeSheet, imobiliaria: imob, valor: v, pagoEm: data, forma: formaOk, caixinhaAdicionado: cx, caixinhaAnterior: anterior, caixinhaNovo: novo, dados, obs: String(obs || ''), emitidoEm: `${data}T09:00:00-03:00` } };
     }
     await appendRow(`${CSHEET}!A:Q`, [numFinal, activeSheet, imob, Number(v.toFixed(2)), data, formaOk, Number(cx.toFixed(2)), anterior, novo, JSON.stringify(dados), String(obs || '').slice(0, 200), agora, admin || '', 'PENDENTE', '', 'ATIVO', '']);
 
@@ -431,7 +431,8 @@ function createRecibos(deps) {
     const dia = Math.min(28, Math.max(1, Number(cfg.diaComprovante) || 15));
     const args = await argumentosAutomaticos(cfg, p, dia);
     if (!args) throw Object.assign(new Error('O quadro do mês ainda não tem o valor do aluguel.'), { status: 400 });
-    return emitirComprovante({ ...args, obs: 'PRÉVIA — conferência antes do envio do dia ' + dia + '.', previa: true });
+    // Mesmo documento que sai no dia: mesmo número, valores, observação e data.
+    return emitirComprovante({ ...args, previa: true });
   }
 
   /** Conferência pública de autenticidade (QR do comprovante): só dados gerais, nada pessoal. */

@@ -935,9 +935,8 @@ function testeComprovanteExemplo() {
   // Usa os dados REAIS do mês (os mesmos do envio do dia 15); só cai no exemplo fictício se o servidor não responder.
   var c, aviso = '';
   try {
+    // Exatamente o próximo comprovante real (mesmo número, valores e PDF); só não é gravado nem enviado aos moradores.
     c = comprovanteDoServidor_(chamarServidor_('getPreviaComprovante', {}).comprovante);
-    c.numero = 'TESTE';
-    c.obs = 'Teste com os dados reais do mês (nada foi gravado).';
   } catch (e) {
     c = comprovanteExemplo_();
     aviso = ' Atenção: o servidor não respondeu (' + e.message + '), então foi um EXEMPLO com valores fictícios.';
