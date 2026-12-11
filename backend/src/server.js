@@ -97,8 +97,9 @@ class HttpError extends Error {
 const httpError = (status, message, extra) => new HttpError(status, message, extra);
 
 function a1RangeForSheet(sheetTitle, rangeTail) {
-  const name = String(sheetTitle || '').trim();
-  if (!name) throw new Error('Nome de aba vazio.');
+  // Não apara: há abas com espaço no nome (ex.: " SET_2026"); o nome tem que ir exatamente igual.
+  const name = String(sheetTitle || '');
+  if (!name.trim()) throw new Error('Nome de aba vazio.');
   const tail = String(rangeTail || '').trim();
   const escaped = name.replace(/'/g, "''");
   const safeUnquoted = /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
