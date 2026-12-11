@@ -620,7 +620,8 @@ function htmlDoComprovante_(c) {
 
   var anexo = (c.dados && c.dados.anexo) || { coletivos: [], acertos: [] };
   var temAnexo = (anexo.coletivos || []).length + (anexo.acertos || []).length > 0;
-  var folhas = temAnexo ? 2 : 1;
+  var temDescritivo = moradores.some(function (m) { return m.itens && m.itens.length; });
+  var folhas = 1 + (temAnexo ? 1 : 0) + (temDescritivo ? 1 : 0);
 
   // Extrato da caixinha no mês
   var mov = (c.dados && c.dados.movCaixinha) || [];
@@ -737,6 +738,7 @@ function htmlDoComprovante_(c) {
     '<table style="width:100%;margin-top:3px"><tr><td style="font-size:6.5pt;color:' + C.cinza + '">DATA E HORA DA EMISSÃO: ' + dataBrRecibo_(c.emitidoEm) + ' ' + hora + ' · DOCUMENTO Nº ' + escRecibo_(c.numero) + ' · PÁGINA 1 DE ' + folhas + '</td>' +
     '<td style="font-size:6.5pt;color:' + C.cinza + ';text-align:right">Emitido pelo app da República Tocah do Coelho</td></tr></table>' +
     (temAnexo ? anexoHtml_(c, C, th, td, semRS, hora, folhas) : '') +
+    (temDescritivo ? descritivoIndividualHtml_(c, C, semRS, folhas) : '') +
     '</body></html>';
 }
 
@@ -768,6 +770,58 @@ function anexoHtml_(c, C, th, td, semRS, hora, folhas) {
     tabela('<tr>' + th('Nº', '7%', 'center') + th('Quem deve', '15%') + th('Para quem', '20%') + th('Descrição', '43%') + th('Valor (R$)', '15%', 'right') + '</tr>', linhasAce, totAce, 'Total') +
     '<div style="font-size:6.5pt;color:' + C.cinza + ';margin-top:4px">Os acertos individuais não passam pela casa: são compensados no total de cada morador (quem deve paga a mais, quem recebe paga a menos).</div>' +
     '<table style="width:100%;margin-top:8px"><tr><td style="font-size:6.5pt;color:' + C.cinza + '">DOCUMENTO Nº ' + escRecibo_(c.numero) + ' · PÁGINA 2 DE ' + folhas + '</td>' +
+    '<td style="font-size:6.5pt;color:' + C.cinza + ';text-align:right">Emitido pelo app da República Tocah do Coelho</td></tr></table>';
+}
+
+/** Última folha: o aluguel de cada morador, linha a linha, com a abertura dos gastos coletivos e acertos. */
+function descritivoIndividualHtml_(c, C, semRS, folhas) {
+  var mesTxt = mesPorExtensoRecibo_(c.mes);
+  var a = (c.dados && c.dados.anexo) || { coletivos: [], acertos: [] };
+  var moradores = c.dados.moradores || [];
+  var n = moradores.length || 1;
+  var totalCol = (a.coletivos || []).reduce(function (s2, g) { return s2 + Number(g[1]); }, 0);
+  var sit = { CONFIRMADO: ['PAGO', C.ok], INFORMADO: ['INFORMADO', '#a15c00'], PENDENTE: ['PENDENTE', '#b3261e'] };
+  var linha = function (rot, v, estilo) {
+    return '<tr><td style="padding:2px 6px;font-size:7.8pt;' + (estilo || '') + '">' + rot + '</td><td style="padding:2px 6px;font-size:7.8pt;text-align:right;white-space:nowrap;' + (estilo || '') + '">' + v + '</td></tr>';
+  };
+  var porPessoa = function (lista, idxNome) {
+    var m = {};
+    lista.forEach(function (g) { m[g[idxNome]] = (m[g[idxNome]] || 0) + Number(g[1]); });
+    return Object.keys(m).map(function (k) { return [k, m[k]]; });
+  };
+  var cartao = function (mo) {
+    var s0 = sit[mo.situacao] || sit.PENDENTE;
+    var itens = (mo.itens || []).filter(function (it) { return !/gastos coletivos e acertos/i.test(it[0]); });
+    var pagouCol = (a.coletivos || []).filter(function (g) { return g[0] === mo.nome; }).reduce(function (s2, g) { return s2 + Number(g[1]); }, 0);
+    var deve = (a.acertos || []).filter(function (g) { return g[0] === mo.nome; });
+    var recebe = (a.acertos || []).filter(function (g) { return g[2] === mo.nome; });
+    var cinza = 'color:' + C.cinza + ';padding-left:16px';
+    var html = '<table style="width:100%;border-collapse:collapse;border:1px solid ' + C.borda + '">' +
+      '<tr><td colspan="2" style="background:' + C.fundo + ';padding:5px 6px;border-bottom:1px solid ' + C.borda + '">' +
+      '<b style="font-size:9.5pt">' + escRecibo_(primeiroNome_(mo.nome).toUpperCase()) + '</b>' +
+      '<span style="float:right;font-family:Arial,sans-serif;font-size:6.6pt;font-weight:bold;color:' + s0[1] + '">' + s0[0] + '</span></td></tr>' +
+      itens.map(function (it) { return linha(escRecibo_(it[0]), semRS(it[1])); }).join('') +
+      linha('<b>Gastos coletivos e acertos</b>', '<b>' + semRS(totalCol / n - pagouCol + deve.reduce(function (s2, g) { return s2 + g[1]; }, 0) - recebe.reduce(function (s2, g) { return s2 + g[1]; }, 0)) + '</b>', 'border-top:1px dotted ' + C.regua) +
+      linha('+ parte nos gastos coletivos (' + brlRecibo_(totalCol) + ' ÷ ' + n + ')', semRS(totalCol / n), cinza) +
+      (pagouCol ? linha('− gastos coletivos que pagou', semRS(-pagouCol), cinza) : '') +
+      porPessoa(deve, 2).map(function (p) { return linha('+ deve a ' + escRecibo_(primeiroNome_(p[0])), semRS(p[1]), cinza); }).join('') +
+      porPessoa(recebe, 0).map(function (p) { return linha('− a receber de ' + escRecibo_(primeiroNome_(p[0])), semRS(-p[1]), cinza); }).join('') +
+      '<tr><td style="padding:5px 6px;border-top:1.5px solid ' + C.tinta + ';font-weight:bold">TOTAL A PAGAR</td><td style="padding:5px 6px;border-top:1.5px solid ' + C.tinta + ';font-weight:bold;text-align:right;font-size:10pt">' + brlRecibo_(mo.total) + '</td></tr>' +
+      '</table>';
+    return html;
+  };
+  var celulas = moradores.map(cartao);
+  var grade = '';
+  for (var i = 0; i < celulas.length; i += 2) {
+    grade += '<tr><td style="width:50%;vertical-align:top;padding:0 5px 10px 0">' + celulas[i] + '</td>' +
+      '<td style="width:50%;vertical-align:top;padding:0 0 10px 5px">' + (celulas[i + 1] || '') + '</td></tr>';
+  }
+  return '<div style="page-break-before:always;break-before:page"></div>' +
+    '<table style="width:100%;border-collapse:collapse"><tr><td style="border:1px solid ' + C.borda + ';padding:6px 8px">' +
+    '<span style="font-size:11pt;font-weight:bold">REPÚBLICA TOCAH DO COELHO</span> · <span style="color:' + C.rot + ';font-weight:bold">DESCRITIVO INDIVIDUAL DO ALUGUEL · ' + mesTxt.toUpperCase() + '</span>' +
+    '<div style="font-size:7.5pt;color:' + C.cinza + ';margin-top:2px">Como foi calculado o valor de cada morador no comprovante nº ' + escRecibo_(c.numero) + '. Valores em R$; negativos são créditos (abatem do total).</div></td></tr></table>' +
+    '<table style="width:100%;border-collapse:collapse;margin-top:10px">' + grade + '</table>' +
+    '<table style="width:100%;margin-top:4px"><tr><td style="font-size:6.5pt;color:' + C.cinza + '">DOCUMENTO Nº ' + escRecibo_(c.numero) + ' · PÁGINA ' + folhas + ' DE ' + folhas + '</td>' +
     '<td style="font-size:6.5pt;color:' + C.cinza + ';text-align:right">Emitido pelo app da República Tocah do Coelho</td></tr></table>';
 }
 

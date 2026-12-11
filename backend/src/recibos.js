@@ -24,8 +24,8 @@ const ITENS = [
   ['dryWall', 'Drywall'],
   ['caixinha', 'Caixinha'],
   ['multas', 'Multas'],
-  ['contaQuePaga', 'Contas que você pagou'],
-  ['dividas', 'Gastos e acertos do mês'],
+  ['contaQuePaga', 'Contas da casa que pagou direto'],
+  ['dividas', 'Gastos coletivos e acertos'],
 ];
 
 /** Mesmo código de verificação do PDF (Apps Script codigoRecibo_): SHA-256 dos dados, 5 bytes em hex. */
@@ -306,7 +306,7 @@ function createRecibos(deps) {
 
     const pagos = new Set(await push.statusAluguel().then((r) => r.pagos || []).catch(() => []));
     const confirmados = new Set((await lerRecibos()).filter((r) => r.mes === activeSheet && r.status !== 'CANCELADO').map((r) => r.morador));
-    const moradores = Object.entries(porMorador).map(([nome, m]) => ({ nome, total: m.total, partes: m.partes, situacao: confirmados.has(nome) ? 'CONFIRMADO' : pagos.has(nome) ? 'INFORMADO' : 'PENDENTE' }));
+    const moradores = Object.entries(porMorador).map(([nome, m]) => ({ nome, total: m.total, partes: m.partes, itens: m.itens, situacao: confirmados.has(nome) ? 'CONFIRMADO' : pagos.has(nome) ? 'INFORMADO' : 'PENDENTE' }));
     // Mês anterior (comparativo) e movimentação da caixinha no mês (extrato).
     let anteriorMes = null;
     try {
