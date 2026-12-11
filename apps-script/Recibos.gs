@@ -240,7 +240,8 @@ function htmlDoRecibo_(r) {
       '<div style="margin-top:6px">' + assinaturaHtml_(responsavel, r.emitidoEm, codigo.replace(/(.{5})/, '$1-')) + '</div></td>' +
       '<td style="border:1px solid ' + C.borda + ';vertical-align:top;padding:3px 6px">' +
       '<div style="font-family:Arial,sans-serif;font-size:5.8pt;color:' + C.rot + '">RESERVADO À CASA</div>' +
-      '<div style="text-align:center;margin-top:10px"><div style="display:inline-block;border:2px solid ' + C.ok + ';color:' + C.ok + ';padding:4px 10px;font-family:Arial,sans-serif;font-weight:bold;font-size:10pt;letter-spacing:1px">PAGO</div></div>' +
+      controleDaCasaHtml_(chave) +
+      '<div style="text-align:center;margin-top:8px"><div style="display:inline-block;border:2px solid ' + C.ok + ';color:' + C.ok + ';padding:4px 10px;font-family:Arial,sans-serif;font-weight:bold;font-size:10pt;letter-spacing:1px">PAGO</div></div>' +
       '<div style="font-size:7pt;text-align:center;color:' + C.cinza + ';margin-top:8px;line-height:1.35">Documento sem valor fiscal.<br>Recibo de pagamento entre moradores.</div></td></tr>') +
 
     '<table style="width:100%;margin-top:3px"><tr><td style="font-size:6.5pt;color:' + C.cinza + '">DATA E HORA DA EMISSÃO: ' + dataBrRecibo_(r.emitidoEm) + ' ' + hora + '</td>' +
@@ -265,20 +266,43 @@ function chaveRecibo_(r, codigo) {
   return (base + '00000000000000000000000000000000').slice(0, 32);
 }
 
-/** Código de barras decorativo (desenhado com células da tabela) a partir da chave. */
-function codigoDeBarrasHtml_(chave) {
-  // Larguras relativas (barra, espaço, barra, espaço…) viram % para caber sempre na caixa.
-  var w = [2, 1, 1, 1];
-  String(chave).split('').forEach(function (d, i) {
-    var n = Number(d);
-    w.push(1 + (n % 3), 1 + ((n + i) % 2), 1 + (Math.floor(n / 3) % 2), 1 + (n % 2));
-  });
-  w.push(2, 1, 1);
-  var soma = w.reduce(function (a, b) { return a + b; }, 0);
-  var cels = w.map(function (x, i) {
-    return '<td style="width:' + (x / soma * 100).toFixed(3) + '%;padding:0;' + (i % 2 === 0 ? 'background:#1a1620' : '') + '"></td>';
+/**
+ * Código de barras Intercalado 2 de 5 (o mesmo padrão dos boletos) da chave numérica.
+ * É legível por leitor de código de barras; larguras em % para caber em qualquer caixa.
+ */
+function codigoDeBarrasHtml_(chave, altura) {
+  var dig = String(chave).replace(/\D/g, '');
+  if (dig.length % 2) dig = '0' + dig;
+  var P = ['NNWWN', 'WNNNW', 'NWNNW', 'WWNNN', 'NNWNW', 'WNWNN', 'NWWNN', 'NNNWW', 'WNNWN', 'NWNWN'];
+  var w = [1, 1, 1, 1]; // início: barra, espaço, barra, espaço (estreitos)
+  for (var i = 0; i < dig.length; i += 2) {
+    var barras = P[Number(dig[i])];
+    var espacos = P[Number(dig[i + 1])];
+    for (var k = 0; k < 5; k += 1) {
+      w.push(barras[k] === 'W' ? 3 : 1, espacos[k] === 'W' ? 3 : 1);
+    }
+  }
+  w.push(3, 1, 1); // fim: barra larga, espaço, barra
+  var soma = w.reduce(function (a, b2) { return a + b2; }, 0);
+  var h = altura || 34;
+  var cels = w.map(function (x, j) {
+    return '<td style="width:' + (x / soma * 100).toFixed(3) + '%;padding:0;' + (j % 2 === 0 ? 'background:#1a1620' : '') + '"></td>';
   }).join('');
-  return '<table style="border-collapse:collapse;height:34px;width:100%;table-layout:fixed"><tr style="height:34px">' + cels + '</tr></table>';
+  return '<table style="border-collapse:collapse;height:' + h + 'px;width:100%;table-layout:fixed"><tr style="height:' + h + 'px">' + cels + '</tr></table>';
+}
+
+/** 32 dígitos → 20.261215.261215.3517-4180.6310.000.000 (para ler embaixo do código de barras). */
+function chaveFormatada_(chave) {
+  var d = String(chave).replace(/\D/g, '');
+  return d.slice(0, 2) + '.' + d.slice(2, 8) + '.' + d.slice(8, 14) + '.' + d.slice(14, 18) + '-' + d.slice(18, 22) + '.' + d.slice(22, 26) + '.' + d.slice(26, 29) + '.' + d.slice(29, 32);
+}
+
+/** Caixa "Controle da casa": código de barras com o número por baixo (como o campo de controle das notas). */
+function controleDaCasaHtml_(chave) {
+  return '<div style="border:1px solid #1a1620;padding:4px 8px 3px;margin:4px 2px 0">' +
+    '<div style="font-family:Arial,Helvetica,sans-serif;font-size:6.2pt;color:#1a1620;margin-bottom:2px">Controle da Casa</div>' +
+    codigoDeBarrasHtml_(chave, 40) +
+    '<div style="font-family:Arial,Helvetica,sans-serif;font-size:7pt;text-align:center;letter-spacing:.3px;margin-top:2px">' + chaveFormatada_(chave) + '</div></div>';
 }
 
 /** Data de vencimento do aluguel na competência (ex.: DEZ_2026, dia 12 → 12/12/2026). */
@@ -681,7 +705,8 @@ function htmlDoComprovante_(c) {
       '<div style="margin-top:6px">' + assinaturaHtml_(responsavel, c.emitidoEm, codigo.replace(/(.{5})/, '$1-')) + '</div></td>' +
       '<td style="border:1px solid ' + C.borda + ';vertical-align:top;padding:3px 6px">' +
       '<div style="font-family:Arial,sans-serif;font-size:5.8pt;color:' + C.rot + '">RESERVADO À CASA</div>' +
-      '<div style="text-align:center;margin-top:12px"><div style="display:inline-block;border:2px solid ' + C.ok + ';color:' + C.ok + ';padding:4px 10px;font-family:Arial,sans-serif;font-weight:bold;font-size:10pt;letter-spacing:1px">PAGO</div></div>' +
+      controleDaCasaHtml_(chave) +
+      '<div style="text-align:center;margin-top:8px"><div style="display:inline-block;border:2px solid ' + C.ok + ';color:' + C.ok + ';padding:4px 10px;font-family:Arial,sans-serif;font-weight:bold;font-size:10pt;letter-spacing:1px">PAGO</div></div>' +
       '<div style="font-size:7pt;text-align:center;color:' + C.cinza + ';margin-top:8px;line-height:1.35">Documento sem valor fiscal.<br>Prestação de contas entre moradores.</div></td></tr>') +
 
     '<table style="width:100%;margin-top:3px"><tr><td style="font-size:6.5pt;color:' + C.cinza + '">DATA E HORA DA EMISSÃO: ' + dataBrRecibo_(c.emitidoEm) + ' ' + hora + ' · DOCUMENTO Nº ' + escRecibo_(c.numero) + ' · PÁGINA 1 DE 1</td>' +
