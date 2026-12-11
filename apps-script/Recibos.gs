@@ -270,7 +270,7 @@ function chaveRecibo_(r, codigo) {
  * Código de barras Intercalado 2 de 5 (o mesmo padrão dos boletos) da chave numérica.
  * É legível por leitor de código de barras; larguras em % para caber em qualquer caixa.
  */
-function codigoDeBarrasHtml_(chave, altura) {
+function codigoDeBarrasHtml_(chave, altura, modulo) {
   var dig = String(chave).replace(/\D/g, '');
   if (dig.length % 2) dig = '0' + dig;
   var P = ['NNWWN', 'WNNNW', 'NWNNW', 'WWNNN', 'NNWNW', 'WNWNN', 'NWWNN', 'NNNWW', 'WNNWN', 'NWNWN'];
@@ -278,17 +278,19 @@ function codigoDeBarrasHtml_(chave, altura) {
   for (var i = 0; i < dig.length; i += 2) {
     var barras = P[Number(dig[i])];
     var espacos = P[Number(dig[i + 1])];
-    for (var k = 0; k < 5; k += 1) {
-      w.push(barras[k] === 'W' ? 3 : 1, espacos[k] === 'W' ? 3 : 1);
-    }
+    for (var k = 0; k < 5; k += 1) w.push(barras[k] === 'W' ? 3 : 1, espacos[k] === 'W' ? 3 : 1);
   }
   w.push(3, 1, 1); // fim: barra larga, espaço, barra
-  var soma = w.reduce(function (a, b2) { return a + b2; }, 0);
+  var m = modulo || 0.6; // largura do módulo em pt
   var h = altura || 34;
+  // Barras desenhadas com BORDA (sai sempre na impressão/PDF; cor de fundo às vezes some).
   var cels = w.map(function (x, j) {
-    return '<td style="width:' + (x / soma * 100).toFixed(3) + '%;padding:0;' + (j % 2 === 0 ? 'background:#1a1620' : '') + '"></td>';
+    var larg = (x * m).toFixed(2) + 'pt';
+    return j % 2 === 0
+      ? '<td style="padding:0;width:0;border-left:' + larg + ' solid #000"></td>'
+      : '<td style="padding:0;width:' + larg + ';min-width:' + larg + '"></td>';
   }).join('');
-  return '<table style="border-collapse:collapse;height:' + h + 'px;width:100%;table-layout:fixed"><tr style="height:' + h + 'px">' + cels + '</tr></table>';
+  return '<table style="border-collapse:collapse;height:' + h + 'px;margin:0 auto"><tr style="height:' + h + 'px">' + cels + '</tr></table>';
 }
 
 /** 32 dígitos → 20.261215.261215.3517-4180.6310.000.000 (para ler embaixo do código de barras). */
@@ -301,7 +303,7 @@ function chaveFormatada_(chave) {
 function controleDaCasaHtml_(chave) {
   return '<div style="border:1px solid #1a1620;padding:4px 8px 3px;margin:4px 2px 0">' +
     '<div style="font-family:Arial,Helvetica,sans-serif;font-size:6.2pt;color:#1a1620;margin-bottom:2px">Controle da Casa</div>' +
-    codigoDeBarrasHtml_(chave, 40) +
+    codigoDeBarrasHtml_(chave, 40, 0.5) +
     '<div style="font-family:Arial,Helvetica,sans-serif;font-size:7pt;text-align:center;letter-spacing:.3px;margin-top:2px">' + chaveFormatada_(chave) + '</div></div>';
 }
 
