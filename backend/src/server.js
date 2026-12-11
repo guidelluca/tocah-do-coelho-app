@@ -2404,7 +2404,22 @@ const push = createNotificacoes({
   brl,
 });
 
-const recibos = createRecibos({ readRangeOrEmpty, appendRow, writeCells, ensureSheetExists, readActiveFinanceSheetRows, readConfig, fin, feedLib, getCell, toNumberLike, brl, push });
+/** Linhas do quadro do mês anterior ao informado (para comparar no comprovante). */
+async function readPreviousFinanceSheetRows(activeSheet) {
+  const ref = fin.parseMonthSheetTitle(activeSheet);
+  if (!ref) return null;
+  const alvo = ref.monthIdx === 0 ? { y: ref.year - 1, m: 11 } : { y: ref.year, m: ref.monthIdx - 1 };
+  const titles = await getSpreadsheetTitles();
+  const title = titles.find((t) => {
+    const r = fin.parseMonthSheetTitle(t);
+    return r && r.year === alvo.y && r.monthIdx === alvo.m;
+  });
+  if (!title) return null;
+  return { sheet: title, rows: await readRange(a1RangeForSheet(title, 'A:Z')) };
+}
+
+const recibos = createRecibos({
+  readPreviousFinanceSheetRows, readRangeOrEmpty, appendRow, writeCells, ensureSheetExists, readActiveFinanceSheetRows, readConfig, fin, feedLib, getCell, toNumberLike, brl, push });
 
 const ACOES_FINANCAS = new Set(['addFinanceEntry', 'addCollectiveExpense', 'addHouseExpense', 'addSettlements', 'addCaixinhaEntry', 'updateFinanceEntry', 'updateCollectiveExpense']);
 

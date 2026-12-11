@@ -29,7 +29,7 @@ const ITENS = [
 ];
 
 function createRecibos(deps) {
-  const { readRangeOrEmpty, appendRow, writeCells, ensureSheetExists, readActiveFinanceSheetRows, readConfig, fin, feedLib, getCell, toNumberLike, brl, push, log = console } = deps;
+  const { readRangeOrEmpty, appendRow, writeCells, ensureSheetExists, readActiveFinanceSheetRows, readPreviousFinanceSheetRows, readConfig, fin, feedLib, getCell, toNumberLike, brl, push, log = console } = deps;
   const morador = (v) => feedLib.canonicalResident(v);
   const numero = (v) => {
     const n = toNumberLike(v);
@@ -65,8 +65,8 @@ function createRecibos(deps) {
   }
 
   /** Quadro do mês aberto: total e detalhamento de cada morador. */
-  async function quadroDoMes() {
-    const { activeSheet, rows } = await readActiveFinanceSheetRows({ fresh: true });
+  async function quadroDoMes(fonte) {
+    const { activeSheet, rows } = fonte || (await readActiveFinanceSheetRows({ fresh: true }));
     const parsed = fin.parseFinanceSnapshot(rows);
     const ref = fin.parseMonthSheetTitle?.(activeSheet);
     const mesNome = ref ? `${fin.MONTHS_PT_FULL?.[ref.monthIdx] || ''} de ${ref.year}`.trim() : activeSheet;
@@ -284,7 +284,29 @@ function createRecibos(deps) {
     const pagos = new Set(await push.statusAluguel().then((r) => r.pagos || []).catch(() => []));
     const confirmados = new Set((await lerRecibos()).filter((r) => r.mes === activeSheet && r.status !== 'CANCELADO').map((r) => r.morador));
     const moradores = Object.entries(porMorador).map(([nome, m]) => ({ nome, total: m.total, partes: m.partes, situacao: confirmados.has(nome) ? 'CONFIRMADO' : pagos.has(nome) ? 'INFORMADO' : 'PENDENTE' }));
-    const dados = { casa, moradores, mesNome, competencia: activeSheet, lancouCaixinha: !!(lancarCaixinha && cx > 0), automatico: !!automatico };
+    // Mês anterior (comparativo) e movimentação da caixinha no mês (extrato).
+    let anteriorMes = null;
+    try {
+      const prev = readPreviousFinanceSheetRows ? await readPreviousFinanceSheetRows(activeSheet) : null;
+      if (prev) {
+        const q = await quadroDoMes({ activeSheet: prev.sheet, rows: prev.rows });
+        anteriorMes = { mes: prev.sheet, mesNome: q.mesNome, itens: q.casa.itens, totalFixo: q.casa.totalFixo, totalMoradores: q.casa.totalMoradores, coletivos: q.casa.coletivos };
+      }
+    } catch (e) {
+      log.warn?.('[comprovante] mês anterior', e?.message);
+    }
+    const movCaixinha = [];
+    try {
+      const mm = ref ? String(ref.monthIdx + 1).padStart(2, '0') : '';
+      const linhas = await readRangeOrEmpty('Caixinha!A:D', { fresh: true });
+      linhas.slice(-40).forEach((l) => {
+        const d = getCell(l, 0).match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+        if (!d || String(d[2]).padStart(2, '0') !== mm) return;
+        if (d[3] && ref && Number(d[3].length === 2 ? `20${d[3]}` : d[3]) !== ref.year) return;
+        movCaixinha.push([`${d[1].padStart(2, '0')}/${mm}`, getCell(l, 1), numero(getCell(l, 2))]);
+      });
+    } catch {}
+    const dados = { casa, moradores, mesNome, competencia: activeSheet, lancouCaixinha: !!(lancarCaixinha && cx > 0), automatico: !!automatico, anteriorMes, movCaixinha };
     const agora = new Date().toISOString();
     await appendRow(`${CSHEET}!A:P`, [numFinal, activeSheet, imob, Number(v.toFixed(2)), data, formaOk, Number(cx.toFixed(2)), anterior, novo, JSON.stringify(dados), String(obs || '').slice(0, 200), agora, admin || '', 'PENDENTE', '', 'ATIVO']);
 

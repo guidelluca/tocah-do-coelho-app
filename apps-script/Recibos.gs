@@ -541,11 +541,26 @@ function htmlDoComprovante_(c) {
   var semRS = function (v) { return brlRecibo_(v).replace('R$ ', ''); };
 
   var totalFixo = casa.totalFixo || 0;
+  var ant = (c.dados && c.dados.anteriorMes) || null;
+  var valorAnt = function (nome) {
+    if (!ant) return null;
+    var it = (ant.itens || []).filter(function (x) { return String(x[0]).toLowerCase() === String(nome).toLowerCase(); })[0];
+    return it ? Number(it[1]) : 0;
+  };
+  var variacao = function (atual, antes) {
+    if (antes == null) return '—';
+    if (!antes) return atual ? 'novo' : '—';
+    var v = (atual - antes) / Math.abs(antes) * 100;
+    var txt = (v > 0 ? '+' : '') + v.toFixed(1).replace('.', ',') + '%';
+    return '<span style="color:' + (v > 0.05 ? '#b3261e' : v < -0.05 ? C.ok : C.cinza) + '">' + txt + '</span>';
+  };
   var despesas = (casa.itens || []).map(function (it, i) {
     var pct = totalFixo ? (Number(it[1]) / totalFixo * 100).toFixed(1).replace('.', ',') + '%' : '—';
-    return '<tr>' + td(String(i + 1).padStart(3, '0'), 'center') + td(escRecibo_(String(it[0]).toUpperCase())) + td(semRS(it[1]), 'right') + td(pct, 'right') + '</tr>';
+    var antes = valorAnt(it[0]);
+    return '<tr>' + td(String(i + 1).padStart(3, '0'), 'center') + td(escRecibo_(String(it[0]).toUpperCase())) +
+      (ant ? td(antes == null ? '—' : semRS(antes), 'right', 'color:' + C.cinza) : '') + td(semRS(it[1]), 'right') +
+      (ant ? td(variacao(Number(it[1]), antes), 'right') : '') + td(pct, 'right') + '</tr>';
   }).join('');
-
   var sit = { CONFIRMADO: ['PAGO', C.ok], INFORMADO: ['INFORMADO', '#a15c00'], PENDENTE: ['PENDENTE', '#b3261e'] };
   var soma = { aluguel: 0, contas: 0, caixinha: 0, outros: 0, ajustes: 0, total: 0 };
   var individuais = moradores.map(function (m) {
@@ -561,8 +576,35 @@ function htmlDoComprovante_(c) {
     return '<td style="border:1px solid ' + C.borda + ';background:' + C.fundo + ';padding:3px 4px;font-size:8pt;font-weight:bold;text-align:' + (i ? 'right' : 'left') + '">' + v + '</td>';
   }).join('') + '</tr>';
 
-  return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:9mm 10mm}' +
-    'body{font-family:"Times New Roman",Times,serif;color:' + C.tinta + ';font-size:8.6pt;margin:0}td{font-size:8.6pt}</style></head><body>' +
+  // Extrato da caixinha no mês
+  var mov = (c.dados && c.dados.movCaixinha) || [];
+  var cxEntradas = mov.filter(function (m) { return m[2] > 0; }).reduce(function (s2, m) { return s2 + m[2]; }, 0);
+  var cxSaidas = mov.filter(function (m) { return m[2] < 0; }).reduce(function (s2, m) { return s2 + m[2]; }, 0);
+  if (!mov.length && c.cxAdicionado) cxEntradas = c.cxAdicionado;
+  // Saldo no início do mês = novo total − entradas − saídas do mês (o saldo da planilha já inclui as saídas).
+  var cxInicio = mov.length ? c.cxNovo - cxEntradas - cxSaidas : c.cxAnterior;
+  var movHtml = mov.map(function (m) {
+    return '<tr>' + td(m[0], 'center') + td(escRecibo_(String(m[1]).charAt(0).toUpperCase() + String(m[1]).slice(1))) +
+      td('<span style="color:' + (m[2] < 0 ? '#b3261e' : C.ok) + '">' + (m[2] < 0 ? '- ' : '+ ') + semRS(Math.abs(m[2])) + '</span>', 'right') + '</tr>';
+  }).join('');
+
+  // Conciliação: de onde veio o dinheiro x para onde foi
+  var contasCasa = (casa.itens || []).filter(function (it) { return !/aluguel|caixinha/i.test(it[0]); }).reduce(function (s2, it) { return s2 + Number(it[1]); }, 0);
+  var origens = [['Cotas a receber dos moradores', arrecadado], ['Contas pagas direto por moradores', casa.contasPagasMoradores || 0]];
+  var aplicacoes = [['Aluguel pago à ' + c.imobiliaria, c.valor], ['Aporte na caixinha', c.cxAdicionado], ['Contas da casa (água, luz, internet, IPTU)', contasCasa]];
+  var totOrig = origens.reduce(function (s2, o) { return s2 + Number(o[1]); }, 0);
+  var totApl = aplicacoes.reduce(function (s2, o) { return s2 + Number(o[1]); }, 0);
+  var linhasConc = function (titulo, lista, total) {
+    return '<table style="width:100%;border-collapse:collapse">' +
+      '<tr><td colspan="2" style="background:' + C.fundo + ';padding:3px 6px;font-family:Arial,sans-serif;font-size:5.8pt;color:' + C.rot + ';letter-spacing:.3px;border-bottom:1px solid ' + C.borda + '">' + titulo + '</td></tr>' +
+      lista.map(function (o) {
+        return '<tr><td style="padding:3px 6px;font-size:8pt">' + escRecibo_(o[0]) + '</td><td style="padding:3px 6px;font-size:8pt;text-align:right;white-space:nowrap">' + brlRecibo_(o[1]) + '</td></tr>';
+      }).join('') +
+      '<tr><td style="padding:4px 6px;font-weight:bold;border-top:1px solid ' + C.borda + '">Total</td><td style="padding:4px 6px;font-weight:bold;text-align:right;border-top:1px solid ' + C.borda + '">' + brlRecibo_(total) + '</td></tr></table>';
+  };
+
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:8mm 10mm}' +
+    'body{font-family:"Times New Roman",Times,serif;color:' + C.tinta + ';font-size:8.4pt;margin:0}td{font-size:8.4pt}</style></head><body>' +
 
     // CABEÇALHO
     tab('<tr>' +
@@ -594,22 +636,30 @@ function htmlDoComprovante_(c) {
     tab('<tr>' + cel('Locatário', 'REPÚBLICA TOCAH DO COELHO · ' + escRecibo_(endereco.toUpperCase()), 'width:46%') + cel('Pago por', escRecibo_(responsavel.toUpperCase())) + cel('Referente a', 'ALUGUEL ' + mesCap.toUpperCase()) + '</tr>') +
 
     // CAIXINHA
-    secao('CAIXINHA DA CASA') +
-    tab('<tr>' + cel('Saldo anterior', brlRecibo_(c.cxAnterior), 'text-align:right') + cel('Valor adicionado no mês', '+ ' + brlRecibo_(c.cxAdicionado), 'text-align:right') +
+    secao('CAIXINHA DA CASA · EXTRATO DO MÊS') +
+    tab('<tr>' + cel('Saldo no início do mês', brlRecibo_(cxInicio), 'text-align:right') + cel('Entradas no mês', '+ ' + brlRecibo_(cxEntradas), 'text-align:right') +
+      cel('Saídas no mês', '- ' + brlRecibo_(Math.abs(cxSaidas)), 'text-align:right') +
       cel('Novo total da caixinha', '<b style="font-size:10pt;color:' + C.ok + '">' + brlRecibo_(c.cxNovo) + '</b>', 'text-align:right;background:' + C.fundo) + '</tr>') +
+    (movHtml ? '<table style="width:100%;border-collapse:collapse;table-layout:fixed;border-bottom:1px solid ' + C.borda + ';margin-top:-1px">' +
+      '<tr>' + th('Data', '12%', 'center') + th('Lançamento', '64%') + th('Valor (R$)', '24%', 'right') + '</tr>' + movHtml + '</table>' : '') +
 
-    // RESUMO FINANCEIRO
-    secao('RESUMO FINANCEIRO DO MÊS') +
-    tab('<tr>' + cel('Total das despesas fixas', brlRecibo_(totalFixo), 'text-align:right') + cel('Gastos coletivos (' + (casa.qtdColetivos || 0) + ')', brlRecibo_(casa.coletivos || 0), 'text-align:right') +
-      cel('Moradores', String(moradores.length || casa.moradores || '—'), 'text-align:right') + cel('Total a receber dos moradores', brlRecibo_(arrecadado), 'text-align:right') + '</tr>' +
-      '<tr>' + cel('Pago à imobiliária', brlRecibo_(c.valor), 'text-align:right') + cel('Aporte na caixinha', brlRecibo_(c.cxAdicionado), 'text-align:right') +
-      (casa.contasPagasMoradores ? cel('Contas pagas direto por moradores', brlRecibo_(casa.contasPagasMoradores), 'text-align:right') : cel('Demais contas da casa', brlRecibo_(Math.max(0, totalFixo - c.valor - c.cxAdicionado)), 'text-align:right')) + cel('Caixinha após o mês', '<b>' + brlRecibo_(c.cxNovo) + '</b>', 'text-align:right;background:' + C.fundo) + '</tr>') +
+    // CONCILIAÇÃO
+    secao('CONCILIAÇÃO FINANCEIRA DO MÊS') +
+    '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' +
+    '<td style="width:50%;vertical-align:top;padding:0;border:1px solid ' + C.borda + '">' + linhasConc('ORIGENS DOS RECURSOS', origens, totOrig) + '</td>' +
+    '<td style="width:50%;vertical-align:top;padding:0;border:1px solid ' + C.borda + '">' + linhasConc('APLICAÇÕES', aplicacoes, totApl) + '</td>' +
+    '</tr></table>' +
+    '<div style="font-size:6.5pt;color:' + C.cinza + ';margin-top:2px">Diferença entre origens e aplicações: <b>' + brlRecibo_(totOrig - totApl) + '</b>' +
+    (Math.abs(totOrig - totApl) < 10 ? ' (arredondamentos do rateio).' : ' — confira o quadro do mês.') + ' Gastos coletivos (' + brlRecibo_(casa.coletivos || 0) + ', ' + (casa.qtdColetivos || 0) + ' lançamentos) e acertos individuais são compensados entre os moradores.</div>' +
 
     // DESPESAS
     secao('DESPESAS GERAIS DA CASA') +
     '<table style="width:100%;border-collapse:collapse;table-layout:fixed;border-bottom:1px solid ' + C.borda + '">' +
-    '<tr>' + th('Código', '9%', 'center') + th('Descrição', '55%') + th('Valor (R$)', '20%', 'right') + th('% do total', '16%', 'right') + '</tr>' + despesas +
-    '<tr>' + td('') + td('<b>TOTAL DAS DESPESAS FIXAS</b>') + td('<b>' + semRS(totalFixo) + '</b>', 'right') + td('100,0%', 'right') + '</tr></table>' +
+    '<tr>' + th('Código', '8%', 'center') + th('Descrição', ant ? '34%' : '56%') +
+    (ant ? th(escRecibo_(ant.mesNome.split(' de ')[0]) + ' (R$)', '16%', 'right') : '') + th(escRecibo_(mesTxt.split(' de ')[0]) + ' (R$)', '16%', 'right') +
+    (ant ? th('Variação', '13%', 'right') : '') + th('% do total', ant ? '13%' : '20%', 'right') + '</tr>' + despesas +
+    '<tr>' + td('') + td('<b>TOTAL DAS DESPESAS FIXAS</b>') + (ant ? td('<b>' + semRS(ant.totalFixo || 0) + '</b>', 'right', 'color:' + C.cinza) : '') +
+    td('<b>' + semRS(totalFixo) + '</b>', 'right') + (ant ? td(variacao(totalFixo, ant.totalFixo || 0), 'right') : '') + td('100,0%', 'right') + '</tr></table>' +
 
     // ALUGUÉIS INDIVIDUAIS
     secao('ALUGUÉIS INDIVIDUAIS · ' + mesCap.toUpperCase()) +
@@ -634,7 +684,7 @@ function htmlDoComprovante_(c) {
       '<div style="text-align:center;margin-top:12px"><div style="display:inline-block;border:2px solid ' + C.ok + ';color:' + C.ok + ';padding:4px 10px;font-family:Arial,sans-serif;font-weight:bold;font-size:10pt;letter-spacing:1px">PAGO</div></div>' +
       '<div style="font-size:7pt;text-align:center;color:' + C.cinza + ';margin-top:8px;line-height:1.35">Documento sem valor fiscal.<br>Prestação de contas entre moradores.</div></td></tr>') +
 
-    '<table style="width:100%;margin-top:3px"><tr><td style="font-size:6.5pt;color:' + C.cinza + '">DATA E HORA DA EMISSÃO: ' + dataBrRecibo_(c.emitidoEm) + ' ' + hora + '</td>' +
+    '<table style="width:100%;margin-top:3px"><tr><td style="font-size:6.5pt;color:' + C.cinza + '">DATA E HORA DA EMISSÃO: ' + dataBrRecibo_(c.emitidoEm) + ' ' + hora + ' · DOCUMENTO Nº ' + escRecibo_(c.numero) + ' · PÁGINA 1 DE 1</td>' +
     '<td style="font-size:6.5pt;color:' + C.cinza + ';text-align:right">Emitido pelo app da República Tocah do Coelho</td></tr></table>' +
     '</body></html>';
 }
