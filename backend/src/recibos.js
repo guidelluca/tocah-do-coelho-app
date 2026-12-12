@@ -8,6 +8,8 @@
  * Não é nota fiscal (isso só empresa emite): é um recibo/comprovante de pagamento entre moradores.
  */
 
+const { analisarConsumo } = require('./lib/consumo');
+
 const SHEET = 'Recibos';
 const HEADER = ['numero', 'mes', 'morador', 'valor', 'itens', 'pagoEm', 'forma', 'obs', 'emitidoEm', 'emitidoPor', 'email', 'enviadoEm', 'status'];
 const COL = Object.fromEntries(HEADER.map((h, i) => [h, i]));
@@ -333,7 +335,15 @@ function createRecibos(deps) {
         movCaixinha.push([`${d2}/${m2}`, `entrada ${mesNome.split(' de ')[0].toLowerCase()} (prevista)`, cx]);
       }
     } catch {}
-    const dados = { casa, moradores, mesNome, competencia: activeSheet, lancouCaixinha: !!(lancarCaixinha && cx > 0), automatico: !!automatico, anteriorMes, movCaixinha, anexo };
+    // Análise de consumo (luz em kWh, água em m³) contra a referência ideal, para o e-mail do comprovante.
+    let consumo = null;
+    try {
+      const cfgC = (readConfig ? await readConfig() : {}) || {};
+      consumo = analisarConsumo({ itens: casa.itens, itensAnt: anteriorMes?.itens, moradores: casa.moradores, cfg: cfgC });
+    } catch (e) {
+      log.warn?.('[comprovante] consumo', e?.message);
+    }
+    const dados = { casa, moradores, mesNome, competencia: activeSheet, lancouCaixinha: !!(lancarCaixinha && cx > 0), automatico: !!automatico, anteriorMes, movCaixinha, anexo, consumo };
     const agora = new Date().toISOString();
     if (previa) {
       return { ok: true, previa: true, comprovante: { numero: numFinal, mes: activeSheet, imobiliaria: imob, valor: v, pagoEm: data, forma: formaOk, caixinhaAdicionado: cx, caixinhaAnterior: anterior, caixinhaNovo: novo, dados, obs: String(obs || ''), emitidoEm: `${data}T09:00:00-03:00` } };

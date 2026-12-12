@@ -523,22 +523,7 @@ function comprovanteDaLinha_(linha) {
 function enviarComprovantePorEmail_(c, para, teste, cc) {
   var pdf = Utilities.newBlob(htmlDoComprovante_(c), 'text/html', 'comprovante.html').getAs('application/pdf').setName('Comprovante-Tocah-' + c.numero + '.pdf');
   var mesTxt = mesPorExtensoRecibo_(c.mes);
-  var responsavel = configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO);
-  var corpo =
-    '<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;color:#1d1b22;font-size:14px;line-height:1.55">' +
-    '<div style="height:4px;background:#6a1b9a"></div>' +
-    '<div style="padding:22px 4px 6px"><div style="font-size:12px;letter-spacing:1.5px;color:#6e6878">REPÚBLICA TOCAH DO COELHO</div>' +
-    '<div style="font-size:20px;font-weight:bold;margin-top:4px">Comprovante do aluguel de ' + mesTxt + '</div></div>' +
-    '<p style="margin:10px 4px">Olá, pessoal.</p>' +
-    '<p style="margin:10px 4px">O aluguel de <b>' + mesTxt + '</b> foi pago à <b>' + escRecibo_(c.imobiliaria) + '</b>. Segue em anexo o comprovante completo, com o resumo financeiro da casa, a caixinha e o aluguel de cada morador.</p>' +
-    '<table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:14px">' +
-    linhaEmailRecibo_('Pago à ' + escRecibo_(c.imobiliaria), '<b>' + brlRecibo_(c.valor) + '</b>') +
-    linhaEmailRecibo_('Data do pagamento', dataBrRecibo_(c.pagoEm) + ' · ' + c.forma) +
-    (c.cxAdicionado ? linhaEmailRecibo_('Adicionado na caixinha', '+ ' + brlRecibo_(c.cxAdicionado)) : '') +
-    linhaEmailRecibo_('Novo total da caixinha', '<b style="color:#1b6e45">' + brlRecibo_(c.cxNovo) + '</b>') +
-    '</table>' +
-    '<p style="margin:10px 4px;color:#6e6878;font-size:13px">Guardem este e-mail como comprovante. Dúvidas ou divergências, é só responder esta mensagem.</p>' +
-    '<p style="margin:18px 4px 0">Atenciosamente,<br><b>' + escRecibo_(responsavel) + '</b><br><span style="color:#6e6878;font-size:13px">Responsável financeiro · República Tocah do Coelho</span></p></div>';
+  var corpo = corpoEmailComprovante_(c);
   var adminEmail = emailDe_('GUILHERME');
   var opts = {
     to: para,
@@ -551,6 +536,76 @@ function enviarComprovantePorEmail_(c, para, teste, cc) {
   if (cc) opts.cc = cc;
   if (adminEmail) opts.replyTo = adminEmail;
   return enviarEmail_(opts);
+}
+
+/** Corpo do e-mail do comprovante (o mesmo do envio do dia 15). */
+function corpoEmailComprovante_(c) {
+  var mesTxt = mesPorExtensoRecibo_(c.mes);
+  var responsavel = configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO);
+  return '<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;color:#1d1b22;font-size:14px;line-height:1.55">' +
+    '<div style="height:4px;background:#6a1b9a"></div>' +
+    '<div style="padding:22px 4px 6px"><div style="font-size:12px;letter-spacing:1.5px;color:#6e6878">REPÚBLICA TOCAH DO COELHO</div>' +
+    '<div style="font-size:20px;font-weight:bold;margin-top:4px">Comprovante do aluguel de ' + mesTxt + '</div></div>' +
+    '<p style="margin:10px 4px">Olá, pessoal.</p>' +
+    '<p style="margin:10px 4px">O aluguel de <b>' + mesTxt + '</b> foi pago à <b>' + escRecibo_(c.imobiliaria) + '</b>. Segue em anexo o comprovante completo, com o resumo financeiro da casa, a caixinha e o aluguel de cada morador.</p>' +
+    '<table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:14px">' +
+    linhaEmailRecibo_('Pago à ' + escRecibo_(c.imobiliaria), '<b>' + brlRecibo_(c.valor) + '</b>') +
+    linhaEmailRecibo_('Data do pagamento', dataBrRecibo_(c.pagoEm) + ' · ' + c.forma) +
+    (c.cxAdicionado ? linhaEmailRecibo_('Adicionado na caixinha', '+ ' + brlRecibo_(c.cxAdicionado)) : '') +
+    linhaEmailRecibo_('Novo total da caixinha', '<b style="color:#1b6e45">' + brlRecibo_(c.cxNovo) + '</b>') +
+    '</table>' +
+    consumoEmailHtml_(c.dados && c.dados.consumo) +
+    '<p style="margin:10px 4px;color:#6e6878;font-size:13px">Guardem este e-mail como comprovante. Dúvidas ou divergências, é só responder esta mensagem.</p>' +
+    '<p style="margin:18px 4px 0">Atenciosamente,<br><b>' + escRecibo_(responsavel) + '</b><br><span style="color:#6e6878;font-size:13px">Responsável financeiro · República Tocah do Coelho</span></p></div>';
+}
+
+/** Análise de consumo (luz em kWh, água em m³) contra a referência ideal, com o que fazer. */
+function consumoEmailHtml_(k) {
+  if (!k || !k.contas || !k.contas.length) return '';
+  var cor = { ok: '#1b6e45', atencao: '#a15c00', alto: '#b3261e' };
+  var fundo = { ok: '#e8f5ee', atencao: '#fff4e5', alto: '#fdecea' };
+  var rotulo = { ok: 'DENTRO DO IDEAL', atencao: 'ACIMA DO IDEAL', alto: 'MUITO ACIMA DO IDEAL' };
+  var icone = { 'Luz': '&#9889;', 'Água': '&#128167;' };
+  var fmt = function (v, casas) { return Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: casas || 0, maximumFractionDigits: casas || 0 }); };
+  var qtd = function (ct, v) { return ct.unidade === 'kWh' ? fmt(v) + ' kWh' : fmt(v, v % 1 ? 1 : 0) + ' m³'; };
+  var linha = function (a, b) { return '<tr><td style="padding:5px 0;color:#6e6878;font-size:13px">' + a + '</td><td style="padding:5px 0;text-align:right;font-size:13px">' + b + '</td></tr>'; };
+  var barra = function (ct) {
+    var max = Math.max(ct.consumo, ct.limite) * 1.08;
+    var pc = function (v) { return Math.max(2, Math.min(100, Math.round(v / max * 100))); };
+    return '<table role="presentation" style="width:100%;border-collapse:collapse;margin:8px 0 2px"><tr>' +
+      '<td style="width:' + pc(ct.consumo) + '%;height:10px;background:' + cor[ct.status] + ';border-radius:5px 0 0 5px"></td>' +
+      '<td style="background:#ece8f1;border-radius:0 5px 5px 0"></td></tr></table>' +
+      '<div style="font-size:11px;color:#6e6878">Ideal: ' + qtd(ct, ct.ideal) + ' · limite aceitável: ' + qtd(ct, ct.limite) + '</div>';
+  };
+  var cards = k.contas.map(function (ct) {
+    var acoes = (ct.acoes || []).map(function (a) {
+      var ganho = a.reais ? ' <span style="color:#1b6e45;white-space:nowrap">≈ −' + brlRecibo_(a.reais) + '/mês</span>' : '';
+      return '<li style="margin:0 0 6px">' + escRecibo_(a.texto) + ganho + '</li>';
+    }).join('');
+    var notas = (ct.notas || []).map(function (n) { return '<div style="margin:6px 0 0;font-size:12.5px;color:#4a4453">&#9888;&#65039; ' + escRecibo_(n) + '</div>'; }).join('');
+    return '<div style="border:1px solid #e3dde9;border-radius:10px;padding:14px 14px 10px;margin:0 0 12px">' +
+      '<table role="presentation" style="width:100%;border-collapse:collapse"><tr>' +
+      '<td style="font-size:16px;font-weight:bold">' + (icone[ct.conta] || '') + ' ' + escRecibo_(ct.conta) + ' · ' + brlRecibo_(ct.valor) + '</td>' +
+      '<td style="text-align:right"><span style="display:inline-block;padding:3px 8px;border-radius:20px;font-size:11px;font-weight:bold;letter-spacing:.5px;color:' + cor[ct.status] + ';background:' + fundo[ct.status] + '">' + rotulo[ct.status] + '</span></td></tr></table>' +
+      barra(ct) +
+      '<table role="presentation" style="width:100%;border-collapse:collapse;margin-top:6px">' +
+      linha('Consumo estimado', '<b>' + qtd(ct, ct.consumo) + '</b> (' + escRecibo_(ct.porPessoaTxt) + ')') +
+      linha('Referência ideal', escRecibo_(ct.referencia)) +
+      linha('Conta se estivesse no ideal', brlRecibo_(ct.custoIdeal)) +
+      (ct.status !== 'ok' ? linha('Gasto acima do ideal', '<b style="color:' + cor[ct.status] + '">' + brlRecibo_(ct.excesso) + ' (+' + ct.excessoPct + '%)</b>') : '') +
+      (ct.anterior ? linha('Mês anterior', qtd(ct, ct.anterior.consumo) + ' · ' + brlRecibo_(ct.anterior.valor)) : '') +
+      '</table>' + notas +
+      (acoes ? '<div style="margin:10px 0 4px;font-size:13px;font-weight:bold">O que fazer</div><ul style="margin:0;padding-left:18px;font-size:13px">' + acoes + '</ul>' : '') +
+      '</div>';
+  }).join('');
+  var resumo = k.acima && k.acima.length
+    ? '<p style="margin:0 0 12px;font-size:14px"><b>' + k.acima.join(' e ') + (k.acima.length > 1 ? ' estão' : ' está') + ' acima do ideal.</b> Se voltassem à referência, a casa gastaria cerca de <b>' + brlRecibo_(k.economiaPossivel) + ' a menos por mês</b> (' + brlRecibo_(k.economiaPossivel / (k.moradores || 5)) + ' por morador).</p>'
+    : '<p style="margin:0 0 12px;font-size:14px">Luz e água dentro do consumo ideal para ' + (k.moradores || 5) + ' pessoas. Boa, pessoal!</p>';
+  return '<div style="margin:22px 4px 8px">' +
+    '<div style="font-size:12px;letter-spacing:1.5px;color:#6a1b9a;font-weight:bold;margin-bottom:8px">ANÁLISE DE CONSUMO DO MÊS</div>' +
+    resumo + cards +
+    '<p style="margin:4px 0 0;font-size:11.5px;color:#8a8494">Consumo estimado a partir do valor das contas, com as tarifas de 2026 da CPFL Paulista (≈ ' + brlRecibo_(k.contas[0].preco || 0.96) + '/kWh com impostos, bandeira verde) e da Sanasa (água + esgoto). O número exato de kWh e m³ está impresso na fatura.</p>' +
+    '</div>';
 }
 
 function htmlDoComprovante_(c) {
