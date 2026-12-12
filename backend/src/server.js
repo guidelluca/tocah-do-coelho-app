@@ -2478,6 +2478,38 @@ async function readPreviousFinanceSheetRows(activeSheet) {
   return { sheet: title, rows: await readRange(a1RangeForSheet(title, 'A:Z')) };
 }
 
+/** Acha a aba de um mês: nome exato (" SET_2026" também) ou variações como "ABR_2026 1" (ignora cópias/backup). */
+function acharAbaDoMes(titles, y, m) {
+  const exata = titles.find((t) => {
+    const r = fin.parseMonthSheetTitle(t);
+    return r && r.year === y && r.monthIdx === m;
+  });
+  if (exata) return exata;
+  const sig = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'][m] + '_' + y;
+  return titles.find((t) => String(t).trim().toUpperCase().startsWith(sig) && !/copy|c[oó]pia|backup/i.test(t)) || null;
+}
+
+/** Abas dos N meses anteriores ao mês aberto (mais antigo primeiro), para os gráficos do último ano. */
+async function readFinanceHistory(activeSheet, n = 11) {
+  const ref = fin.parseMonthSheetTitle(activeSheet);
+  if (!ref) return [];
+  const titles = await getSpreadsheetTitles();
+  const out = [];
+  for (let k = n; k >= 1; k -= 1) {
+    const idx = ref.year * 12 + ref.monthIdx - k;
+    const y = Math.floor(idx / 12);
+    const m = idx % 12;
+    const title = acharAbaDoMes(titles, y, m);
+    if (!title) continue;
+    try {
+      out.push({ sheet: title, year: y, monthIdx: m, rows: await readRange(a1RangeForSheet(title, 'A:Z')) });
+    } catch (e) {
+      console.warn('[histórico]', title, e?.message);
+    }
+  }
+  return out;
+}
+
 /** Ações que só o Apps Script pode chamar: confere o segredo da aba Config. */
 async function exigirSegredoScript(recebido) {
   let segredo = await push.segredoScript();
@@ -2486,7 +2518,7 @@ async function exigirSegredoScript(recebido) {
 }
 
 const recibos = createRecibos({
-  readPreviousFinanceSheetRows, readRangeOrEmpty, appendRow, writeCells, ensureSheetExists, readActiveFinanceSheetRows, readConfig, fin, feedLib, getCell, toNumberLike, brl, push });
+  readPreviousFinanceSheetRows, readFinanceHistory, readRangeOrEmpty, appendRow, writeCells, ensureSheetExists, readActiveFinanceSheetRows, readConfig, fin, feedLib, getCell, toNumberLike, brl, push });
 
 const ACOES_FINANCAS = new Set(['addFinanceEntry', 'addCollectiveExpense', 'addHouseExpense', 'addSettlements', 'addCaixinhaEntry', 'updateFinanceEntry', 'updateCollectiveExpense']);
 

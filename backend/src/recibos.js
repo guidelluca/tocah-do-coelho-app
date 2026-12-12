@@ -8,7 +8,7 @@
  * Não é nota fiscal (isso só empresa emite): é um recibo/comprovante de pagamento entre moradores.
  */
 
-const { analisarConsumo } = require('./lib/consumo');
+const { analisarConsumo, serieHistorica, anotarHistorico } = require('./lib/consumo');
 
 const SHEET = 'Recibos';
 const HEADER = ['numero', 'mes', 'morador', 'valor', 'itens', 'pagoEm', 'forma', 'obs', 'emitidoEm', 'emitidoPor', 'email', 'enviadoEm', 'status'];
@@ -40,7 +40,7 @@ function codigoVerificacao({ numero, morador, valor, pagoEm }) {
 }
 
 function createRecibos(deps) {
-  const { readRangeOrEmpty, appendRow, writeCells, ensureSheetExists, readActiveFinanceSheetRows, readPreviousFinanceSheetRows, readConfig, fin, feedLib, getCell, toNumberLike, brl, push, log = console } = deps;
+  const { readRangeOrEmpty, appendRow, writeCells, ensureSheetExists, readActiveFinanceSheetRows, readPreviousFinanceSheetRows, readFinanceHistory, readConfig, fin, feedLib, getCell, toNumberLike, brl, push, log = console } = deps;
   const morador = (v) => feedLib.canonicalResident(v);
   const numero = (v) => {
     const n = toNumberLike(v);
@@ -340,6 +340,18 @@ function createRecibos(deps) {
     try {
       const cfgC = (readConfig ? await readConfig() : {}) || {};
       consumo = analisarConsumo({ itens: casa.itens, itensAnt: anteriorMes?.itens, moradores: casa.moradores, cfg: cfgC });
+      // Últimos 12 meses (11 anteriores + o atual) para os gráficos do e-mail.
+      const hist = readFinanceHistory ? await readFinanceHistory(activeSheet, 11).catch(() => []) : [];
+      const meses = [];
+      for (const h of hist) {
+        try {
+          const q = await quadroDoMes({ activeSheet: h.sheet, rows: h.rows });
+          meses.push({ year: h.year, monthIdx: h.monthIdx, itens: q.casa.itens, moradores: q.casa.moradores, totalFixo: q.casa.totalFixo });
+        } catch {}
+      }
+      if (ref) meses.push({ year: ref.year, monthIdx: ref.monthIdx, itens: casa.itens, moradores: casa.moradores, totalFixo: casa.totalFixo, atual: true });
+      consumo.historico = serieHistorica(meses, cfgC);
+      anotarHistorico(consumo, consumo.historico, cfgC);
     } catch (e) {
       log.warn?.('[comprovante] consumo', e?.message);
     }

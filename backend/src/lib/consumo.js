@@ -193,4 +193,54 @@ function brl(v) {
   return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
-module.exports = { analisarConsumo, m3DaConta, custoAgua, PADRAO, SANASA_2026 };
+/** Série dos últimos meses: R$ e consumo estimado de luz e água, e total das contas da casa. */
+function serieHistorica(meses, cfg) {
+  const p = lerParametros(cfg);
+  const NOMES = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+  return (meses || []).map((m) => {
+    const n = Math.max(1, Number(m.moradores) || 5);
+    const luz = valorDe(m.itens, /^luz/i);
+    const agua = valorDe(m.itens, /^(água|agua)/i);
+    const kwh = luz > 0 ? r0(Math.max(0, (luz - p.iluminacaoPublica) / (p.tarifaKwh + p.bandeiraKwh))) : null;
+    const m3 = agua > 0 ? m3DaConta(agua, p.economiasAgua).m3 : null;
+    const contas = r2((m.itens || []).filter((it) => !/aluguel/i.test(it[0])).reduce((t, it) => t + (Number(it[1]) || 0), 0));
+    return {
+      rotulo: `${NOMES[m.monthIdx]}/${String(m.year).slice(2)}`,
+      atual: !!m.atual,
+      moradores: n,
+      luz: r2(luz), kwh, idealKwh: r0(p.kwhIdealPessoa * n),
+      agua: r2(agua), m3, idealM3: r2((p.litrosIdealPessoaDia * n * 30) / 1000),
+      contas,
+    };
+  });
+}
+
+/** Acrescenta a média do último ano em cada conta e avisos quando o mês foge muito dela. */
+function anotarHistorico(consumo, historico, cfg) {
+  if (!consumo || !historico || historico.length < 3) return consumo;
+  const p = lerParametros(cfg);
+  const preco = p.tarifaKwh + p.bandeiraKwh;
+  for (const c of consumo.contas) {
+    const campo = c.conta === 'Luz' ? 'luz' : 'agua';
+    const meses = historico.length;
+    const soma = historico.reduce((t, h) => t + (h[campo] || 0), 0);
+    const faltando = historico.filter((h) => !(h[campo] > 0)).map((h) => h.rotulo);
+    const mediaValor = soma / meses;
+    const mediaConsumo = c.conta === 'Luz' ? r0(Math.max(0, (mediaValor - p.iluminacaoPublica) / preco)) : m3DaConta(mediaValor, p.economiasAgua).m3;
+    c.mediaAno = { valor: r2(mediaValor), consumo: mediaConsumo, meses, faltando };
+    const u = c.unidade;
+    const fmt = (v) => (u === 'kWh' ? `${r0(v)} kWh` : `${String(r2(v)).replace('.', ',')} m³`);
+    if (faltando.length && c.consumo > mediaConsumo * 1.5) {
+      c.notas = c.notas.filter((n) => !/^Subiu de/.test(n));
+      const perto = mediaConsumo <= c.ideal * 1.15 ? `, perto do ideal de ${fmt(c.ideal)}` : '';
+      c.notas.unshift(`Este mês está bem acima da média do ano (${fmt(mediaConsumo)}/mês${perto}). ${faltando.length === 1 ? 'O mês' : 'Os meses'} ${faltando.join(', ')} não ${faltando.length === 1 ? 'tem' : 'têm'} conta de ${c.conta.toLowerCase()} na planilha: a conta deste mês pode estar juntando mais de um mês.`);
+    } else if (mediaConsumo > c.ideal * 1.05) {
+      c.notas.push(`Na média do último ano a casa gastou ${fmt(mediaConsumo)} por mês, ${r0((mediaConsumo / c.ideal - 1) * 100)}% acima do ideal: não é só este mês.`);
+    } else if (c.status !== 'ok') {
+      c.notas.push(`Na média do último ano o consumo foi de ${fmt(mediaConsumo)} por mês, dentro do ideal: este mês fugiu do normal.`);
+    }
+  }
+  return consumo;
+}
+
+module.exports = { anotarHistorico, serieHistorica, analisarConsumo, m3DaConta, custoAgua, PADRAO, SANASA_2026 };

@@ -603,9 +603,95 @@ function consumoEmailHtml_(k) {
     : '<p style="margin:0 0 12px;font-size:14px">Luz e água dentro do consumo ideal para ' + (k.moradores || 5) + ' pessoas. Boa, pessoal!</p>';
   return '<div style="margin:22px 4px 8px">' +
     '<div style="font-size:12px;letter-spacing:1.5px;color:#6a1b9a;font-weight:bold;margin-bottom:8px">ANÁLISE DE CONSUMO DO MÊS</div>' +
-    resumo + cards +
+    resumo + cards + graficosAnoHtml_(k.historico, k) +
     '<p style="margin:4px 0 0;font-size:11.5px;color:#8a8494">Consumo estimado a partir do valor das contas, com as tarifas de 2026 da CPFL Paulista (≈ ' + brlRecibo_(k.contas[0].preco || 0.96) + '/kWh com impostos, bandeira verde) e da Sanasa (água + esgoto). O número exato de kWh e m³ está impresso na fatura.</p>' +
     '</div>';
+}
+
+/* ---------- Gráficos do último ano (tabelas HTML: funcionam no Gmail, Outlook e celular, sem imagem) ---------- */
+function graficosAnoHtml_(h, k) {
+  if (!h || h.length < 2) return '';
+  var fmt = function (v, casas) { return Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: casas || 0, maximumFractionDigits: casas || 0 }); };
+  var curto = function (v) { return v >= 1000 ? fmt(v / 1000, 1) + 'k' : fmt(v); };
+  var media = function (campo) { return h.reduce(function (t, x) { return t + (x[campo] || 0); }, 0) / h.length; };
+  // Mesma média usada na análise (média do valor em R$ convertida em kWh/m³).
+  var mediaDe = function (conta) {
+    var c = ((k && k.contas) || []).filter(function (x) { return x.conta === conta; })[0];
+    return c && c.mediaAno ? c.mediaAno.consumo : null;
+  };
+  var luz = graficoBarrasHtml_(h, {
+    titulo: '&#9889; Luz · consumo estimado (kWh)', campo: 'kwh', ideal: 'idealKwh', rs: 'luz', rot: function (v) { return curto(v); },
+    legenda: 'Média do ano: <b>' + (mediaDe('Luz') != null ? fmt(mediaDe('Luz')) + ' kWh/mês</b> · ' : '</b>') + brlRecibo_(media('luz')) + '/mês',
+  });
+  var agua = graficoBarrasHtml_(h, {
+    titulo: '&#128167; Água · consumo estimado (m³)', campo: 'm3', ideal: 'idealM3', rs: 'agua', rot: function (v) { return fmt(v); },
+    legenda: 'Média do ano: <b>' + (mediaDe('Água') != null ? fmt(mediaDe('Água'), 1) + ' m³/mês</b> · ' : '</b>') + brlRecibo_(media('agua')) + '/mês',
+  });
+  return '<div style="margin:18px 0 6px;font-size:12px;letter-spacing:1.5px;color:#6a1b9a;font-weight:bold">ÚLTIMOS 12 MESES</div>' +
+    luz + agua + graficoContasHtml_(h);
+}
+
+/** Barras verticais: parte até o ideal em roxo, o que passa do ideal em vermelho; mês sem conta em cinza. */
+function graficoBarrasHtml_(h, o) {
+  var ALT = 110;
+  var max = Math.max.apply(null, h.map(function (x) { return Math.max(x[o.campo] || 0, x[o.ideal] || 0); })) || 1;
+  var px = function (v) { return Math.round((v / max) * ALT); };
+  var cols = h.map(function (x) {
+    var v = x[o.campo] || 0;
+    var ideal = x[o.ideal] || 0;
+    var sem = !(x[o.rs] > 0);
+    var dentro = sem ? 0 : px(Math.min(v, ideal));
+    var acima = sem ? 0 : px(Math.max(0, v - ideal));
+    var topo = ALT - dentro - acima;
+    var rotulo = sem ? '<span style="color:#b0aab8">sem<br>conta</span>' : o.rot(v);
+    return '<td style="vertical-align:bottom;text-align:center;padding:0 2px;width:' + (100 / h.length).toFixed(2) + '%">' +
+      '<div style="font-size:10px;line-height:12px;color:' + (x.atual ? '#1d1b22' : '#6e6878') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + ';margin-bottom:2px">' + rotulo + '</div>' +
+      '<div style="height:' + topo + 'px;line-height:0;font-size:0">&nbsp;</div>' +
+      (acima ? '<div style="height:' + acima + 'px;background:#d93025;border-radius:3px 3px 0 0;line-height:0;font-size:0">&nbsp;</div>' : '') +
+      (dentro ? '<div style="height:' + dentro + 'px;background:' + (x.atual ? '#4a148c' : '#8e63b8') + ';border-radius:' + (acima ? '0' : '3px 3px 0 0') + ';line-height:0;font-size:0">&nbsp;</div>' : '') +
+      (sem ? '<div style="height:3px;background:#d9d4df;line-height:0;font-size:0">&nbsp;</div>' : '') +
+      '</td>';
+  }).join('');
+  var meses = h.map(function (x) {
+    return '<td style="text-align:center;font-size:9.5px;line-height:12px;padding-top:4px;color:' + (x.atual ? '#4a148c' : '#8a8494') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + '">' + x.rotulo.replace('/', '<br>') + '</td>';
+  }).join('');
+  return '<div style="border:1px solid #e3dde9;border-radius:10px;padding:12px 10px 10px;margin:0 0 12px">' +
+    '<div style="font-size:14px;font-weight:bold;margin:0 0 8px 2px">' + o.titulo + '</div>' +
+    '<table role="presentation" style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' + cols + '</tr>' +
+    '<tr><td colspan="' + h.length + '" style="border-top:1px solid #cfc8d8;height:0;line-height:0;font-size:0">&nbsp;</td></tr><tr>' + meses + '</tr></table>' +
+    '<div style="font-size:11px;color:#6e6878;margin:8px 2px 0">' +
+    '<span style="display:inline-block;width:9px;height:9px;background:#8e63b8;border-radius:2px"></span> até o ideal &nbsp; ' +
+    '<span style="display:inline-block;width:9px;height:9px;background:#d93025;border-radius:2px"></span> acima do ideal &nbsp; · &nbsp;' + o.legenda + '</div></div>';
+}
+
+/** Contas da casa por mês (R$), empilhadas: água, luz e o resto (internet, IPTU, caixinha). */
+function graficoContasHtml_(h) {
+  var ALT = 110;
+  var max = Math.max.apply(null, h.map(function (x) { return x.contas || 0; })) || 1;
+  var px = function (v) { return Math.max(0, Math.round((v / max) * ALT)); };
+  var cols = h.map(function (x) {
+    var a = px(x.agua || 0), l = px(x.luz || 0), o = px(Math.max(0, (x.contas || 0) - (x.agua || 0) - (x.luz || 0)));
+    var topo = Math.max(0, ALT - a - l - o);
+    var seg = function (alt, cor, raio) { return alt ? '<div style="height:' + alt + 'px;background:' + cor + ';' + (raio ? 'border-radius:3px 3px 0 0;' : '') + 'line-height:0;font-size:0">&nbsp;</div>' : ''; };
+    return '<td style="vertical-align:bottom;text-align:center;padding:0 2px;width:' + (100 / h.length).toFixed(2) + '%">' +
+      '<div style="font-size:10px;line-height:12px;color:' + (x.atual ? '#1d1b22' : '#6e6878') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + ';margin-bottom:2px">' + (x.contas >= 1000 ? (x.contas / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + 'k' : Math.round(x.contas || 0)) + '</div>' +
+      '<div style="height:' + topo + 'px;line-height:0;font-size:0">&nbsp;</div>' +
+      seg(o, '#b9b2c3', true) + seg(l, '#f2a900', !o) + seg(a, '#1e88e5', !o && !l) + '</td>';
+  }).join('');
+  var meses = h.map(function (x) {
+    return '<td style="text-align:center;font-size:9.5px;line-height:12px;padding-top:4px;color:' + (x.atual ? '#4a148c' : '#8a8494') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + '">' + x.rotulo.replace('/', '<br>') + '</td>';
+  }).join('');
+  var total = h.reduce(function (t, x) { return t + (x.contas || 0); }, 0);
+  var n = (h[h.length - 1] && h[h.length - 1].moradores) || 5;
+  return '<div style="border:1px solid #e3dde9;border-radius:10px;padding:12px 10px 10px;margin:0 0 12px">' +
+    '<div style="font-size:14px;font-weight:bold;margin:0 0 8px 2px">&#127968; Contas da casa por mês (R$, sem o aluguel)</div>' +
+    '<table role="presentation" style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' + cols + '</tr>' +
+    '<tr><td colspan="' + h.length + '" style="border-top:1px solid #cfc8d8;height:0;line-height:0;font-size:0">&nbsp;</td></tr><tr>' + meses + '</tr></table>' +
+    '<div style="font-size:11px;color:#6e6878;margin:8px 2px 0">' +
+    '<span style="display:inline-block;width:9px;height:9px;background:#1e88e5;border-radius:2px"></span> água &nbsp; ' +
+    '<span style="display:inline-block;width:9px;height:9px;background:#f2a900;border-radius:2px"></span> luz &nbsp; ' +
+    '<span style="display:inline-block;width:9px;height:9px;background:#b9b2c3;border-radius:2px"></span> internet, IPTU e caixinha &nbsp; · &nbsp;' +
+    'No ano: <b>' + brlRecibo_(total) + '</b> (média ' + brlRecibo_(total / h.length) + '/mês, ' + brlRecibo_(total / h.length / n) + ' por morador)</div></div>';
 }
 
 function htmlDoComprovante_(c) {
