@@ -1385,7 +1385,13 @@ function extratoAnualSeForJaneiro_() {
 }
 
 function enviarExtratosAnuais_(ano, soParaMim) {
-  var r = chamarServidor_('getExtratoAnual', { ano: ano });
+  var r;
+  try {
+    r = chamarServidor_('getExtratoAnual', { ano: ano });
+  } catch (e) {
+    if (/parse range/i.test(String(e.message))) throw new Error('O servidor do app está numa versão antiga. No Render, faça Manual Deploy → Deploy latest commit e tente de novo.');
+    throw e;
+  }
   if (!r.meses || !r.meses.length) throw new Error('nenhum mês de ' + ano + ' na planilha');
   var moradores = {};
   r.meses.forEach(function (m) { Object.keys(m.moradores || {}).forEach(function (n) { moradores[n] = true; }); });

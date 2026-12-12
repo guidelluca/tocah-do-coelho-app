@@ -1277,17 +1277,33 @@ const getActions = {
     const ano = Number(query.ano) || new Date().getFullYear() - 1;
     const titles = await getSpreadsheetTitles();
     const meses = [];
+    const falhas = [];
+    // Aceita " SET_2026" e "ABR_2026 1" (ignora cópias/backup); lê tudo numa chamada só.
+    const abas = [];
     for (let m = 0; m < 12; m += 1) {
-      const title = titles.find((t) => {
-        const r = fin.parseMonthSheetTitle(t);
-        return r && r.year === ano && r.monthIdx === m;
-      });
-      if (!title) continue;
-      const rows = await readRange(a1RangeForSheet(title, 'A:Z'));
-      const q = await recibos.quadroDoMes({ activeSheet: title, rows });
-      meses.push({ mes: title, mesNome: q.mesNome, casa: { itens: q.casa.itens, totalFixo: q.casa.totalFixo, coletivos: q.casa.coletivos, totalMoradores: q.casa.totalMoradores }, moradores: Object.fromEntries(Object.entries(q.porMorador).map(([n, v]) => [n, { total: v.total, partes: v.partes }])) });
+      const title = acharAbaDoMes(titles, ano, m);
+      if (title) abas.push({ m, title, range: a1RangeForSheet(title, 'A:Z') });
     }
-    return { ok: true, ano, meses };
+    let lidas = {};
+    try {
+      lidas = await readRangesBatch(abas.map((a) => a.range));
+    } catch (e) {
+      console.warn('[extrato anual] leitura em lote', e?.message);
+    }
+    for (const { m, title, range } of abas) {
+      try {
+        const rows = lidas[range.trim()] || (await readRange(range));
+        const q = await recibos.quadroDoMes({ activeSheet: title, rows });
+        const ref = { year: ano, monthIdx: m };
+        const mesNome = `${fin.MONTHS_PT_FULL?.[ref.monthIdx] || title} de ${ano}`;
+        meses.push({ mes: title.trim(), mesNome, casa: { itens: q.casa.itens, totalFixo: q.casa.totalFixo, coletivos: q.casa.coletivos, totalMoradores: q.casa.totalMoradores }, moradores: Object.fromEntries(Object.entries(q.porMorador).map(([n, v]) => [n, { total: v.total, partes: v.partes }])) });
+      } catch (e) {
+        // Um mês com problema não derruba o extrato inteiro.
+        falhas.push(`${title.trim()}: ${e?.message || e}`);
+        console.warn('[extrato anual]', title, e?.message);
+      }
+    }
+    return { ok: true, ano, meses, falhas };
   },
 
   async getTaskRatings({ strict, actor, history }) {
