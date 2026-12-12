@@ -523,13 +523,15 @@ function comprovanteDaLinha_(linha) {
 function enviarComprovantePorEmail_(c, para, teste, cc) {
   var pdf = Utilities.newBlob(htmlDoComprovante_(c), 'text/html', 'comprovante.html').getAs('application/pdf').setName('Comprovante-Tocah-' + c.numero + '.pdf');
   var mesTxt = mesPorExtensoRecibo_(c.mes);
-  var corpo = corpoEmailComprovante_(c);
+  var imagens = {};
+  var corpo = corpoEmailComprovante_(c, imagens);
   var adminEmail = emailDe_('GUILHERME');
   var opts = {
     to: para,
     subject: (teste ? '[TESTE] ' : '') + 'Comprovante nº ' + c.numero + ' · aluguel de ' + mesTxt + ' pago · República Tocah do Coelho',
     htmlBody: corpo,
     attachments: [pdf],
+    inlineImages: imagens, // gráficos do último ano
     name: 'República Tocah do Coelho',
     push: false, // o servidor já avisou todo mundo no celular
   };
@@ -539,7 +541,7 @@ function enviarComprovantePorEmail_(c, para, teste, cc) {
 }
 
 /** Corpo do e-mail do comprovante (o mesmo do envio do dia 15). */
-function corpoEmailComprovante_(c) {
+function corpoEmailComprovante_(c, imgs) {
   var mesTxt = mesPorExtensoRecibo_(c.mes);
   var responsavel = configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO);
   return '<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;color:#1d1b22;font-size:14px;line-height:1.55">' +
@@ -554,13 +556,13 @@ function corpoEmailComprovante_(c) {
     (c.cxAdicionado ? linhaEmailRecibo_('Adicionado na caixinha', '+ ' + brlRecibo_(c.cxAdicionado)) : '') +
     linhaEmailRecibo_('Novo total da caixinha', '<b style="color:#1b6e45">' + brlRecibo_(c.cxNovo) + '</b>') +
     '</table>' +
-    consumoEmailHtml_(c.dados && c.dados.consumo) +
+    consumoEmailHtml_(c.dados && c.dados.consumo, imgs) +
     '<p style="margin:10px 4px;color:#6e6878;font-size:13px">Guardem este e-mail como comprovante. Dúvidas ou divergências, é só responder esta mensagem.</p>' +
     '<p style="margin:18px 4px 0">Atenciosamente,<br><b>' + escRecibo_(responsavel) + '</b><br><span style="color:#6e6878;font-size:13px">Responsável financeiro · República Tocah do Coelho</span></p></div>';
 }
 
 /** Análise de consumo (luz em kWh, água em m³) contra a referência ideal, com o que fazer. */
-function consumoEmailHtml_(k) {
+function consumoEmailHtml_(k, imgs) {
   if (!k || !k.contas || !k.contas.length) return '';
   var cor = { ok: '#1b6e45', atencao: '#a15c00', alto: '#b3261e' };
   var fundo = { ok: '#e8f5ee', atencao: '#fff4e5', alto: '#fdecea' };
@@ -603,13 +605,17 @@ function consumoEmailHtml_(k) {
     : '<p style="margin:0 0 12px;font-size:14px">Luz e água dentro do consumo ideal para ' + (k.moradores || 5) + ' pessoas. Boa, pessoal!</p>';
   return '<div style="margin:22px 4px 8px">' +
     '<div style="font-size:12px;letter-spacing:1.5px;color:#6a1b9a;font-weight:bold;margin-bottom:8px">ANÁLISE DE CONSUMO DO MÊS</div>' +
-    resumo + cards + graficosAnoHtml_(k.historico, k) +
+    resumo + cards + graficosAnoHtml_(k.historico, k, imgs) +
     '<p style="margin:4px 0 0;font-size:11.5px;color:#8a8494">Consumo estimado a partir do valor das contas, com as tarifas de 2026 da CPFL Paulista (≈ ' + brlRecibo_(k.contas[0].preco || 0.96) + '/kWh com impostos, bandeira verde) e da Sanasa (água + esgoto). O número exato de kWh e m³ está impresso na fatura.</p>' +
     '</div>';
 }
 
-/* ---------- Gráficos do último ano (tabelas HTML: funcionam no Gmail, Outlook e celular, sem imagem) ---------- */
-function graficosAnoHtml_(h, k) {
+/* ---------- Gráficos do último ano ----------
+ * As barras e a curva gaussiana vão numa imagem PNG desenhada aqui mesmo (anexada no e-mail como imagem
+ * embutida, aparece no Gmail e no celular sem precisar "exibir imagens"); números e meses ficam em HTML,
+ * alinhados com as colunas da imagem.
+ */
+function graficosAnoHtml_(h, k, imgs) {
   if (!h || h.length < 2) return '';
   var fmt = function (v, casas) { return Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: casas || 0, maximumFractionDigits: casas || 0 }); };
   var curto = function (v) { return v >= 1000 ? fmt(v / 1000, 1) + 'k' : fmt(v); };
@@ -619,79 +625,207 @@ function graficosAnoHtml_(h, k) {
     var c = ((k && k.contas) || []).filter(function (x) { return x.conta === conta; })[0];
     return c && c.mediaAno ? c.mediaAno.consumo : null;
   };
-  var luz = graficoBarrasHtml_(h, {
-    titulo: '&#9889; Luz · consumo estimado (kWh)', campo: 'kwh', ideal: 'idealKwh', rs: 'luz', rot: function (v) { return curto(v); },
-    legenda: 'Média do ano: <b>' + (mediaDe('Luz') != null ? fmt(mediaDe('Luz')) + ' kWh/mês</b> · ' : '</b>') + brlRecibo_(media('luz')) + '/mês',
+  var consumoCols = function (campo, ideal, rs) {
+    return h.map(function (x) {
+      var v = x[campo] || 0, id = x[ideal] || 0, sem = !(x[rs] > 0);
+      return { vazio: sem, ideal: id, atual: x.atual, segs: sem ? [] : [{ v: Math.min(v, id), cor: x.atual ? '#4a148c' : '#9b75c4' }, { v: Math.max(0, v - id), cor: '#e0473c' }] };
+    });
+  };
+  var luz = graficoImagemHtml_(h, imgs, {
+    cid: 'graficoLuz', titulo: '&#9889; Luz · consumo estimado (kWh)',
+    cols: consumoCols('kwh', 'idealKwh', 'luz'), curva: h.map(function (x) { return x.kwh || 0; }),
+    rotulo: function (x) { return x.luz > 0 ? curto(x.kwh) : '<span style="color:#b0aab8">sem<br>conta</span>'; },
+    legenda: legendaConsumo_() + 'Média do ano: <b>' + (mediaDe('Luz') != null ? fmt(mediaDe('Luz')) + ' kWh/mês</b> · ' : '</b>') + brlRecibo_(media('luz')) + '/mês',
   });
-  var agua = graficoBarrasHtml_(h, {
-    titulo: '&#128167; Água · consumo estimado (m³)', campo: 'm3', ideal: 'idealM3', rs: 'agua', rot: function (v) { return fmt(v); },
-    legenda: 'Média do ano: <b>' + (mediaDe('Água') != null ? fmt(mediaDe('Água'), 1) + ' m³/mês</b> · ' : '</b>') + brlRecibo_(media('agua')) + '/mês',
+  var agua = graficoImagemHtml_(h, imgs, {
+    cid: 'graficoAgua', titulo: '&#128167; Água · consumo estimado (m³)',
+    cols: consumoCols('m3', 'idealM3', 'agua'), curva: h.map(function (x) { return x.m3 || 0; }),
+    rotulo: function (x) { return x.agua > 0 ? fmt(x.m3) : '<span style="color:#b0aab8">sem<br>conta</span>'; },
+    legenda: legendaConsumo_() + 'Média do ano: <b>' + (mediaDe('Água') != null ? fmt(mediaDe('Água'), 1) + ' m³/mês</b> · ' : '</b>') + brlRecibo_(media('agua')) + '/mês',
+  });
+  var total = h.reduce(function (t, x) { return t + (x.contas || 0); }, 0);
+  var n = (h[h.length - 1] && h[h.length - 1].moradores) || 5;
+  var contas = graficoImagemHtml_(h, imgs, {
+    cid: 'graficoContas', titulo: '&#127968; Contas da casa por mês (R$, sem o aluguel)',
+    cols: h.map(function (x) {
+      var a = x.agua || 0, l = x.luz || 0, o = Math.max(0, (x.contas || 0) - a - l);
+      return { atual: x.atual, segs: [{ v: a, cor: '#1e88e5' }, { v: l, cor: '#f2a900' }, { v: o, cor: '#bdb5c8' }] };
+    }),
+    curva: h.map(function (x) { return x.contas || 0; }),
+    rotulo: function (x) { return curto(x.contas || 0); },
+    legenda: quadradinho_('#1e88e5') + ' água &nbsp; ' + quadradinho_('#f2a900') + ' luz &nbsp; ' + quadradinho_('#bdb5c8') + ' internet, IPTU e caixinha &nbsp; ' + tracoCurva_() + ' tendência<br>' +
+      'No ano: <b>' + brlRecibo_(total) + '</b> (média ' + brlRecibo_(total / h.length) + '/mês, ' + brlRecibo_(total / h.length / n) + ' por morador)',
   });
   return '<div style="margin:18px 0 6px;font-size:12px;letter-spacing:1.5px;color:#6a1b9a;font-weight:bold">ÚLTIMOS 12 MESES</div>' +
-    luz + agua + graficoContasHtml_(h);
+    luz + agua + contas +
+    '<p style="margin:0 0 10px;font-size:11px;color:#8a8494">A curva é a tendência do consumo: média móvel com pesos de uma curva gaussiana (cada mês pesa mais nos vizinhos próximos), o que espalha as contas que vieram juntas e mostra o comportamento real da casa.</p>';
 }
 
-/** Barras verticais: parte até o ideal em roxo, o que passa do ideal em vermelho; mês sem conta em cinza. */
-function graficoBarrasHtml_(h, o) {
-  var ALT = 110;
-  var max = Math.max.apply(null, h.map(function (x) { return Math.max(x[o.campo] || 0, x[o.ideal] || 0); })) || 1;
-  var px = function (v) { return Math.round((v / max) * ALT); };
-  var cols = h.map(function (x) {
-    var v = x[o.campo] || 0;
-    var ideal = x[o.ideal] || 0;
-    var sem = !(x[o.rs] > 0);
-    var dentro = sem ? 0 : px(Math.min(v, ideal));
-    var acima = sem ? 0 : px(Math.max(0, v - ideal));
-    var topo = ALT - dentro - acima;
-    var rotulo = sem ? '<span style="color:#b0aab8">sem<br>conta</span>' : o.rot(v);
-    return '<td style="vertical-align:bottom;text-align:center;padding:0 2px;width:' + (100 / h.length).toFixed(2) + '%">' +
-      '<div style="font-size:10px;line-height:12px;color:' + (x.atual ? '#1d1b22' : '#6e6878') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + ';margin-bottom:2px">' + rotulo + '</div>' +
-      '<div style="height:' + topo + 'px;line-height:0;font-size:0">&nbsp;</div>' +
-      (acima ? '<div style="height:' + acima + 'px;background:#d93025;border-radius:3px 3px 0 0;line-height:0;font-size:0">&nbsp;</div>' : '') +
-      (dentro ? '<div style="height:' + dentro + 'px;background:' + (x.atual ? '#4a148c' : '#8e63b8') + ';border-radius:' + (acima ? '0' : '3px 3px 0 0') + ';line-height:0;font-size:0">&nbsp;</div>' : '') +
-      (sem ? '<div style="height:3px;background:#d9d4df;line-height:0;font-size:0">&nbsp;</div>' : '') +
-      '</td>';
+function quadradinho_(cor) { return '<span style="display:inline-block;width:9px;height:9px;background:' + cor + ';border-radius:2px"></span>'; }
+function tracoCurva_() { return '<span style="display:inline-block;width:16px;height:3px;background:#12a37f;border-radius:2px;vertical-align:middle"></span>'; }
+function legendaConsumo_() {
+  return quadradinho_('#9b75c4') + ' até o ideal &nbsp; ' + quadradinho_('#e0473c') + ' acima do ideal &nbsp; ' +
+    '<span style="display:inline-block;width:14px;border-top:2px dashed #3d3846;vertical-align:middle"></span> ideal &nbsp; ' + tracoCurva_() + ' tendência<br>';
+}
+
+/** Um gráfico: valores (HTML) · imagem com barras + curva · meses (HTML), tudo nas mesmas colunas. */
+function graficoImagemHtml_(h, imgs, o) {
+  var n = h.length;
+  var blob = graficoPng_({ cols: o.cols, curva: o.curva }).setName(o.cid + '.png');
+  if (imgs) imgs[o.cid] = blob;
+  var src = imgs ? 'cid:' + o.cid : 'data:image/png;base64,' + Utilities.base64Encode(blob.getBytes());
+  var w = (100 / n).toFixed(3) + '%';
+  var topo = h.map(function (x) {
+    return '<td style="width:' + w + ';padding:0 0 3px;text-align:center;vertical-align:bottom;font-size:10px;line-height:12px;color:' + (x.atual ? '#1d1b22' : '#6e6878') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + '">' + o.rotulo(x) + '</td>';
   }).join('');
   var meses = h.map(function (x) {
-    return '<td style="text-align:center;font-size:9.5px;line-height:12px;padding-top:4px;color:' + (x.atual ? '#4a148c' : '#8a8494') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + '">' + x.rotulo.replace('/', '<br>') + '</td>';
+    return '<td style="padding:4px 0 0;text-align:center;font-size:9.5px;line-height:12px;color:' + (x.atual ? '#4a148c' : '#8a8494') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + '">' + x.rotulo.replace('/', '<br>') + '</td>';
   }).join('');
   return '<div style="border:1px solid #e3dde9;border-radius:10px;padding:12px 10px 10px;margin:0 0 12px">' +
     '<div style="font-size:14px;font-weight:bold;margin:0 0 8px 2px">' + o.titulo + '</div>' +
-    '<table role="presentation" style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' + cols + '</tr>' +
-    '<tr><td colspan="' + h.length + '" style="border-top:1px solid #cfc8d8;height:0;line-height:0;font-size:0">&nbsp;</td></tr><tr>' + meses + '</tr></table>' +
-    '<div style="font-size:11px;color:#6e6878;margin:8px 2px 0">' +
-    '<span style="display:inline-block;width:9px;height:9px;background:#8e63b8;border-radius:2px"></span> até o ideal &nbsp; ' +
-    '<span style="display:inline-block;width:9px;height:9px;background:#d93025;border-radius:2px"></span> acima do ideal &nbsp; · &nbsp;' + o.legenda + '</div></div>';
+    '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed">' +
+    '<tr>' + topo + '</tr>' +
+    '<tr><td colspan="' + n + '" style="padding:0;border-bottom:1px solid #cfc8d8"><img src="' + src + '" width="100%" alt="Gráfico" style="display:block;width:100%;height:auto;border:0"></td></tr>' +
+    '<tr>' + meses + '</tr></table>' +
+    '<div style="font-size:11px;color:#6e6878;margin:8px 2px 0;line-height:17px">' + o.legenda + '</div></div>';
 }
 
-/** Contas da casa por mês (R$), empilhadas: água, luz e o resto (internet, IPTU, caixinha). */
-function graficoContasHtml_(h) {
-  var ALT = 110;
-  var max = Math.max.apply(null, h.map(function (x) { return x.contas || 0; })) || 1;
-  var px = function (v) { return Math.max(0, Math.round((v / max) * ALT)); };
-  var cols = h.map(function (x) {
-    var a = px(x.agua || 0), l = px(x.luz || 0), o = px(Math.max(0, (x.contas || 0) - (x.agua || 0) - (x.luz || 0)));
-    var topo = Math.max(0, ALT - a - l - o);
-    var seg = function (alt, cor, raio) { return alt ? '<div style="height:' + alt + 'px;background:' + cor + ';' + (raio ? 'border-radius:3px 3px 0 0;' : '') + 'line-height:0;font-size:0">&nbsp;</div>' : ''; };
-    return '<td style="vertical-align:bottom;text-align:center;padding:0 2px;width:' + (100 / h.length).toFixed(2) + '%">' +
-      '<div style="font-size:10px;line-height:12px;color:' + (x.atual ? '#1d1b22' : '#6e6878') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + ';margin-bottom:2px">' + (x.contas >= 1000 ? (x.contas / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + 'k' : Math.round(x.contas || 0)) + '</div>' +
-      '<div style="height:' + topo + 'px;line-height:0;font-size:0">&nbsp;</div>' +
-      seg(o, '#b9b2c3', true) + seg(l, '#f2a900', !o) + seg(a, '#1e88e5', !o && !l) + '</td>';
-  }).join('');
-  var meses = h.map(function (x) {
-    return '<td style="text-align:center;font-size:9.5px;line-height:12px;padding-top:4px;color:' + (x.atual ? '#4a148c' : '#8a8494') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + '">' + x.rotulo.replace('/', '<br>') + '</td>';
-  }).join('');
-  var total = h.reduce(function (t, x) { return t + (x.contas || 0); }, 0);
-  var n = (h[h.length - 1] && h[h.length - 1].moradores) || 5;
-  return '<div style="border:1px solid #e3dde9;border-radius:10px;padding:12px 10px 10px;margin:0 0 12px">' +
-    '<div style="font-size:14px;font-weight:bold;margin:0 0 8px 2px">&#127968; Contas da casa por mês (R$, sem o aluguel)</div>' +
-    '<table role="presentation" style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>' + cols + '</tr>' +
-    '<tr><td colspan="' + h.length + '" style="border-top:1px solid #cfc8d8;height:0;line-height:0;font-size:0">&nbsp;</td></tr><tr>' + meses + '</tr></table>' +
-    '<div style="font-size:11px;color:#6e6878;margin:8px 2px 0">' +
-    '<span style="display:inline-block;width:9px;height:9px;background:#1e88e5;border-radius:2px"></span> água &nbsp; ' +
-    '<span style="display:inline-block;width:9px;height:9px;background:#f2a900;border-radius:2px"></span> luz &nbsp; ' +
-    '<span style="display:inline-block;width:9px;height:9px;background:#b9b2c3;border-radius:2px"></span> internet, IPTU e caixinha &nbsp; · &nbsp;' +
-    'No ano: <b>' + brlRecibo_(total) + '</b> (média ' + brlRecibo_(total / h.length) + '/mês, ' + brlRecibo_(total / h.length / n) + ' por morador)</div></div>';
+/** Curva gaussiana: média ponderada com pesos exp(−d²/2σ²), avaliada em qualquer ponto (fica lisa). */
+function curvaGaussiana_(vals, sigma) {
+  return function (u) {
+    var num = 0, den = 0;
+    for (var i = 0; i < vals.length; i += 1) {
+      var wgt = Math.exp(-((u - i) * (u - i)) / (2 * sigma * sigma));
+      num += wgt * vals[i];
+      den += wgt;
+    }
+    return den ? num / den : 0;
+  };
+}
+
+/** Desenha barras empilhadas, linha tracejada do ideal e a curva gaussiana num PNG (2x para ficar nítido). */
+function graficoPng_(o) {
+  var W = 1040, H = 250, TOPO = 14, n = o.cols.length, colW = W / n;
+  var px = new Uint8Array(W * H * 3);
+  px.fill(255);
+  var rgb = function (hex) { return [parseInt(hex.substr(1, 2), 16), parseInt(hex.substr(3, 2), 16), parseInt(hex.substr(5, 2), 16)]; };
+  var mistura = function (x, y, c, a) {
+    if (x < 0 || y < 0 || x >= W || y >= H || a <= 0) return;
+    var i = (y * W + x) * 3;
+    if (a > 1) a = 1;
+    px[i] = px[i] + (c[0] - px[i]) * a;
+    px[i + 1] = px[i + 1] + (c[1] - px[i + 1]) * a;
+    px[i + 2] = px[i + 2] + (c[2] - px[i + 2]) * a;
+  };
+  var suave = curvaGaussiana_(o.curva, 0.9);
+  var max = 0;
+  o.cols.forEach(function (c, i) {
+    var tot = c.segs.reduce(function (t, s) { return t + s.v; }, 0);
+    max = Math.max(max, tot, c.ideal || 0, suave(i));
+  });
+  max = max * 1.04 || 1;
+  var yDe = function (v) { return H - 1 - (v / max) * (H - 1 - TOPO); };
+  var retangulo = function (x0, y0, x1, y1, c, raio) {
+    for (var y = Math.max(0, Math.floor(y0)); y < Math.min(H, Math.ceil(y1)); y += 1) {
+      var cobY = Math.min(1, Math.min(y + 1, y1) - Math.max(y, y0));
+      for (var x = Math.max(0, Math.floor(x0)); x < Math.min(W, Math.ceil(x1)); x += 1) {
+        var cob = cobY * Math.min(1, Math.min(x + 1, x1) - Math.max(x, x0));
+        if (raio) { // cantos de cima arredondados
+          var cx = x + 0.5 < x0 + raio ? x0 + raio : x + 0.5 > x1 - raio ? x1 - raio : null;
+          var cy = y + 0.5 < y0 + raio ? y0 + raio : null;
+          if (cx !== null && cy !== null) cob *= Math.max(0, Math.min(1, raio + 0.5 - Math.sqrt((x + 0.5 - cx) * (x + 0.5 - cx) + (y + 0.5 - cy) * (y + 0.5 - cy))));
+        }
+        mistura(x, y, c, cob);
+      }
+    }
+  };
+  // Barras
+  o.cols.forEach(function (c, i) {
+    var x0 = i * colW + colW * 0.14, x1 = (i + 1) * colW - colW * 0.14;
+    if (c.vazio) { retangulo(x0, H - 6, x1, H, rgb('#ddd8e3'), 0); return; }
+    var base = 0, segs = c.segs.filter(function (s) { return s.v > 0; });
+    segs.forEach(function (s, k2) {
+      retangulo(x0, yDe(base + s.v), x1, yDe(base), rgb(s.cor), k2 === segs.length - 1 ? 6 : 0);
+      base += s.v;
+    });
+  });
+  // Ideal (tracejado em cada coluna)
+  var cinza = rgb('#3d3846');
+  o.cols.forEach(function (c, i) {
+    if (!c.ideal) return;
+    var y = yDe(c.ideal);
+    for (var x = Math.floor(i * colW + 2); x < (i + 1) * colW - 2; x += 1) {
+      if (Math.floor(x / 9) % 2) continue;
+      retangulo(x, y - 1.5, x + 1, y + 1.5, cinza, 0);
+    }
+  });
+  // Curva gaussiana (contorno branco + linha verde, com antisserrilhado)
+  var pts = [];
+  for (var x2 = 0; x2 <= W; x2 += 2) pts.push([x2, yDe(Math.max(0, suave(x2 / colW - 0.5)))]);
+  var linha = function (esp, cor) {
+    var c = rgb(cor), r = esp / 2;
+    for (var p = 1; p < pts.length; p += 1) {
+      var ax = pts[p - 1][0], ay = pts[p - 1][1], bx = pts[p][0], by = pts[p][1];
+      var dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1;
+      for (var y = Math.floor(Math.min(ay, by) - r - 1); y <= Math.ceil(Math.max(ay, by) + r + 1); y += 1) {
+        for (var x = Math.floor(ax - r - 1); x <= Math.ceil(bx + r + 1); x += 1) {
+          var t = ((x + 0.5 - ax) * dx + (y + 0.5 - ay) * dy) / L2;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          var ex = ax + t * dx - (x + 0.5), ey = ay + t * dy - (y + 0.5);
+          var d = Math.sqrt(ex * ex + ey * ey);
+          var a = r + 0.5 - d;
+          if (a > 0) {
+            var i3 = (y * W + x) * 3;
+            if (x < 0 || y < 0 || x >= W || y >= H) continue;
+            // não escurece o que já foi pintado com a mesma cor nesta passada
+            if (px[i3] === c[0] && px[i3 + 1] === c[1] && px[i3 + 2] === c[2]) continue;
+            mistura(x, y, c, a);
+          }
+        }
+      }
+    }
+  };
+  linha(9, '#ffffff');
+  linha(4.5, '#12a37f');
+  o.curva.forEach(function (v, i) { // pontinho em cada mês
+    var cx = (i + 0.5) * colW, cy = yDe(Math.max(0, suave(i)));
+    for (var y = Math.floor(cy - 7); y <= cy + 7; y += 1) {
+      for (var x = Math.floor(cx - 7); x <= cx + 7; x += 1) {
+        var d = Math.sqrt((x + 0.5 - cx) * (x + 0.5 - cx) + (y + 0.5 - cy) * (y + 0.5 - cy));
+        mistura(x, y, [255, 255, 255], 6.5 + 0.5 - d);
+        mistura(x, y, rgb('#12a37f'), 4.2 + 0.5 - d);
+      }
+    }
+  });
+  return pngRgb_(W, H, px);
+}
+
+/** PNG colorido (RGB 8 bits) com compressão de verdade (deflate do Utilities.gzip). */
+function pngRgb_(w, h, px) {
+  var raw = new Uint8Array(h * (w * 3 + 1));
+  for (var y = 0; y < h; y += 1) {
+    raw[y * (w * 3 + 1)] = 0;
+    raw.set(px.subarray(y * w * 3, (y + 1) * w * 3), y * (w * 3 + 1) + 1);
+  }
+  var assinado = function (u8) { var a = new Array(u8.length); for (var i = 0; i < u8.length; i += 1) a[i] = u8[i] > 127 ? u8[i] - 256 : u8[i]; return a; };
+  var gz = Utilities.gzip(Utilities.newBlob(assinado(raw))).getBytes();
+  var deflate = gz.slice(10, gz.length - 8); // tira o cabeçalho e o rodapé do gzip
+  var s1 = 1, s2 = 0;
+  for (var j = 0; j < raw.length; j += 1) { s1 = (s1 + raw[j]) % 65521; s2 = (s2 + s1) % 65521; }
+  var z = [0x78, 0x9c].concat(Array.prototype.slice.call(deflate).map(function (b) { return b & 255; }), [(s2 >>> 8) & 255, s2 & 255, (s1 >>> 8) & 255, s1 & 255]);
+  var tabela = [];
+  for (var t = 0; t < 256; t += 1) { var cc = t; for (var e = 0; e < 8; e += 1) cc = cc & 1 ? 0xedb88320 ^ (cc >>> 1) : cc >>> 1; tabela[t] = cc >>> 0; }
+  var crc = function (bytes) { var c2 = 0xffffffff; for (var m = 0; m < bytes.length; m += 1) c2 = tabela[(c2 ^ bytes[m]) & 255] ^ (c2 >>> 8); return (c2 ^ 0xffffffff) >>> 0; };
+  var u32 = function (v) { return [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255]; };
+  var chunk = function (tipo, dados) {
+    var td = tipo.split('').map(function (ch) { return ch.charCodeAt(0); }).concat(dados);
+    return u32(dados.length).concat(td, u32(crc(td)));
+  };
+  var bytes = [137, 80, 78, 71, 13, 10, 26, 10]
+    .concat(chunk('IHDR', u32(w).concat(u32(h), [8, 2, 0, 0, 0])))
+    .concat(chunk('IDAT', z))
+    .concat(chunk('IEND', []));
+  return Utilities.newBlob(assinado(bytes), 'image/png', 'grafico.png');
 }
 
 function htmlDoComprovante_(c) {
