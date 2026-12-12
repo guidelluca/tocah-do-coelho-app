@@ -1261,8 +1261,22 @@ const getActions = {
       mes: q.activeSheet,
       mesNome: q.mesNome,
       favorecido: String(cfg.pixNome || 'Guilherme de Luca Santos'),
-      payload: pixCopiaECola({ chave, nome: cfg.pixNome || 'Guilherme de Luca Santos', cidade: cfg.pixCidade || 'Campinas', valor: total, txid, descricao: `Aluguel ${mesCurto}` }),
+      payload: pixCopiaECola({ chave, nome: cfg.pixNome || 'Guilherme de Luca Santos', cidade: cfg.pixCidade || 'Campinas', valor: total, txid, descricao: `Aluguel ${mesCurto} ${nome.charAt(0)}${nome.slice(1).toLowerCase()}` }),
     };
+  },
+
+  /** Apps Script (segredo): quanto cada morador deve no mês e quem já tem recibo (para conferir os Pix recebidos). */
+  async getCobrancasScript(query) {
+    await exigirSegredoScript(query.segredo);
+    return recibos.cobrancas();
+  },
+
+  /** Apps Script (segredo): Pix identificado no e-mail do banco → confirma o pagamento e gera o recibo. */
+  async confirmarPixScript(query) {
+    await exigirSegredoScript(query.segredo);
+    const r = await recibos.confirmarPix({ morador: query.morador, valor: query.valor, pagoEm: query.pagoEm, origem: query.origem });
+    bump('finance');
+    return r;
   },
 
   /** Apps Script (segredo): prévia do comprovante para o admin conferir no dia 14. */

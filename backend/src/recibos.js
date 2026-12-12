@@ -162,6 +162,22 @@ function createRecibos(deps) {
     };
   }
 
+  /** Para o Apps Script: quanto cada um deve no mês aberto e se já tem recibo. */
+  async function cobrancas() {
+    const p = await painel();
+    return { ok: true, mes: p.mes, mesNome: p.mesNome, moradores: p.moradores.map((m) => ({ nome: m.nome, total: m.total, pago: !!m.recibo, recibo: m.recibo?.numero || null })) };
+  }
+
+  /** Pix identificado no e-mail do banco: confirma sozinho (idempotente: se já tem recibo, não duplica). */
+  async function confirmarPix({ morador: alvo, valor, pagoEm, origem }) {
+    const nome = morador(alvo);
+    if (!nome) throw Object.assign(new Error('Morador não identificado.'), { status: 400 });
+    const { activeSheet } = await quadroDoMes();
+    const ja = (await lerRecibos()).find((r) => r.mes === activeSheet && r.morador === nome && r.status !== 'CANCELADO');
+    if (ja) return { ok: true, jaTinha: true, recibo: { numero: ja.numero } };
+    return emitir({ morador: nome, valor, pagoEm, forma: 'Pix', obs: `Pix identificado automaticamente (${String(origem || 'banco').slice(0, 60)})`, admin: 'AUTOMÁTICO' });
+  }
+
   /** Recibos de um morador (para ele ver no app). */
   async function meus(usuario) {
     const nome = morador(usuario);
@@ -185,8 +201,8 @@ function createRecibos(deps) {
     // Recibo traz o descritivo geral da casa + a cota de quem pagou (não o detalhe individual).
     const itens = { casa, cota: Number(v.toFixed(2)), cotaQuadro: porMorador[nome]?.total ?? null };
     const agora = new Date().toISOString();
-    // Sem PDF individual: o documento que vai por e-mail é o comprovante geral da casa (pagamento à imobiliária).
-    await appendRow(`${SHEET}!A:M`, [num, activeSheet, nome, Number(v.toFixed(2)), JSON.stringify(itens), data, formaOk, String(obs || '').slice(0, 200), agora, admin || '', 'SEM_PDF', '', 'ATIVO']);
+    // E-mail de confirmação de pagamento (recibo em PDF) para o morador: o Apps Script envia (na hora, quando foi o Pix automático).
+    await appendRow(`${SHEET}!A:M`, [num, activeSheet, nome, Number(v.toFixed(2)), JSON.stringify(itens), data, formaOk, String(obs || '').slice(0, 200), agora, admin || '', 'PENDENTE', '', 'ATIVO']);
     // Recebeu: os lembretes de pagamento param para ele.
     await push.marcarAluguelPago({ usuario: nome, pago: true }).catch(() => {});
     const dataBr = data.split('-').reverse().join('/');
@@ -194,7 +210,7 @@ function createRecibos(deps) {
       para: nome,
       categoria: 'aluguel',
       titulo: `✅ Seu aluguel de ${mesNome.split(' de ')[0].toLowerCase()} foi confirmado`,
-      corpo: `${dinheiro(v)} recebido em ${dataBr} (${formaOk}) por ${nomeBonito(admin || 'GUILHERME')}. Quando o aluguel da casa for pago à imobiliária, o comprovante geral vai para o seu e-mail.`,
+      corpo: `${dinheiro(v)} recebido em ${dataBr} (${formaOk}). O recibo de pagamento chega no seu e-mail.`,
       abrir: 'Inicio',
       tag: `recibo-${num}`,
     }));
@@ -486,7 +502,7 @@ function createRecibos(deps) {
     };
   }
 
-  return { painel, meus, emitir, cancelar, reenviar, comprovanteDoMes, automatico, previa, verificar, listar, quadroDoMes, emitirComprovante, cancelarComprovante, reenviarComprovante, FORMAS, SHEET, HEADER };
+  return { painel, cobrancas, confirmarPix, meus, emitir, cancelar, reenviar, comprovanteDoMes, automatico, previa, verificar, listar, quadroDoMes, emitirComprovante, cancelarComprovante, reenviarComprovante, FORMAS, SHEET, HEADER };
 }
 
 module.exports = { createRecibos, codigoVerificacao, RECIBOS_HEADER: HEADER };

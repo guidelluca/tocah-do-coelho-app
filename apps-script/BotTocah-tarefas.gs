@@ -123,7 +123,10 @@ function abrirMenuBotTarefas() {
       .addItem('Prévia do comprovante deste mês (só para mim)', 'enviarPreviaComprovanteAgora')
       .addItem('Teste: comprovante da casa só para mim', 'testeComprovanteExemplo')
       .addItem('Teste: extrato anual (só para mim)', 'testeExtratoAnual')
-      .addItem('Teste: recibo individual só para mim', 'testeReciboExemplo');
+      .addItem('Teste: recibo individual só para mim', 'testeReciboExemplo')
+      .addSeparator()
+      .addItem('Pix automático: simular com os e-mails do banco', 'testePixAutomatico')
+      .addItem('Pix automático: verificar agora', 'verificarPixAgora');
 
   ui.createMenu('Bot Tarefas')
       .addSubMenu(recibosMenu)
@@ -1909,6 +1912,12 @@ function manterServidorAcordado_() {
 /** Gatilho próprio a cada 5 min, 24h: o Render grátis dorme com 15 min sem uso, então nunca dá tempo de dormir. */
 function manterServidorAcordado() {
   manterServidorAcordado_();
+  // Pix automático: lê os e-mails do banco a cada 5 min e confirma os aluguéis pagos.
+  try {
+    verificarPixRecebidos_(false);
+  } catch (e) {
+    registrarLog('ERRO Pix automático', String(e));
+  }
 }
 
 function ligarServidorSempreAcordado() {

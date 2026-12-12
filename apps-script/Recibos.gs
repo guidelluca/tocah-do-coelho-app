@@ -41,8 +41,13 @@ function enviarRecibosPendentes_() {
   } catch (e) {
     registrarLog('ERRO comprovantes', String(e));
   }
+  return comp + enviarRecibosIndividuaisPendentes_();
+}
+
+/** E-mails de confirmação de pagamento (recibo de cada morador) que ainda não saíram. */
+function enviarRecibosIndividuaisPendentes_() {
   var aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(RECIBOS_ABA);
-  if (!aba || aba.getLastRow() < 2) return comp;
+  if (!aba || aba.getLastRow() < 2) return 0;
   var dados = aba.getRange(2, 1, aba.getLastRow() - 1, 13).getValues();
   var enviados = 0;
   dados.forEach(function (linha, i) {
@@ -63,7 +68,7 @@ function enviarRecibosPendentes_() {
       registrarLog('ERRO recibo', 'Nº ' + r.numero + ': ' + String(e));
     }
   });
-  return enviados + comp;
+  return enviados;
 }
 
 function reciboDaLinha_(linha) {
@@ -113,7 +118,7 @@ function enviarReciboPorEmail_(r, para, teste) {
   }, imagensR);
   var opts = {
     to: para,
-    subject: (teste ? '[TESTE] ' : '') + 'Recibo de pagamento nº ' + r.numero + ' · aluguel de ' + mesTxt + ' · República Tocah do Coelho',
+    subject: (teste ? '[TESTE] ' : '') + 'Confirmação de pagamento · aluguel de ' + mesTxt + ' · recibo nº ' + r.numero,
     htmlBody: corpo,
     attachments: [pdf],
     inlineImages: imagensR,

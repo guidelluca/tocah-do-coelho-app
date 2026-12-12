@@ -42,7 +42,7 @@ test('emite recibo numerado com o total do quadro, avisa e para os lembretes', a
   assert.equal(avisos.length, 1);
   assert.match(avisos[0].titulo, /aluguel de dezembro foi confirmado/);
   const linha = sheets.Recibos[1];
-  assert.equal(linha[10], 'SEM_PDF');
+  assert.equal(linha[10], 'PENDENTE');
   const itens = JSON.parse(linha[4]);
   assert.deepEqual(itens.casa.itens, [['Aluguel do imóvel', 2500], ['Água', 664.27], ['Luz', 651.84]]);
   assert.equal(itens.casa.totalFixo, 3816.11);
@@ -118,4 +118,19 @@ test('pix copia e cola tem CRC válido', () => {
   const p = pixCopiaECola({ chave: 'a@b.com', nome: 'Guilherme', cidade: 'Campinas', valor: 10, txid: 'X1' });
   assert.equal(crc16(p.slice(0, -4)), p.slice(-4));
   assert.match(p, /5405 ?10\.00/.source ? /540510\.00/ : /x/);
+});
+
+test('Pix identificado no banco confirma sozinho e não duplica', async () => {
+  const { rec, sheets } = montar();
+  const c0 = await rec.cobrancas();
+  assert.equal(c0.moradores.find((m) => m.nome === 'ALLAN').total, 1365.37);
+  assert.equal(c0.moradores.find((m) => m.nome === 'ALLAN').pago, false);
+  const r = await rec.confirmarPix({ morador: 'Allan', valor: '1365.37', pagoEm: '2026-12-12', origem: 'Nubank' });
+  assert.equal(r.recibo.forma, 'Pix');
+  assert.equal(sheets.Recibos[1][9], 'AUTOMÁTICO');
+  assert.match(sheets.Recibos[1][7], /automaticamente/);
+  const r2 = await rec.confirmarPix({ morador: 'ALLAN', valor: 1365.37 });
+  assert.ok(r2.jaTinha);
+  assert.equal(sheets.Recibos.length, 2);
+  assert.equal((await rec.cobrancas()).moradores.find((m) => m.nome === 'ALLAN').pago, true);
 });
