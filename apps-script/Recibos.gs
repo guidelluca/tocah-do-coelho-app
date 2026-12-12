@@ -540,74 +540,105 @@ function enviarComprovantePorEmail_(c, para, teste, cc) {
   return enviarEmail_(opts);
 }
 
-/** Corpo do e-mail do comprovante (o mesmo do envio do dia 15). */
+/** Corpo do e-mail do comprovante (o mesmo do envio do dia 15): visual e direto. */
 function corpoEmailComprovante_(c, imgs) {
   var mesTxt = mesPorExtensoRecibo_(c.mes);
+  var mesSo = mesTxt.split(' de ')[0];
   var responsavel = configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO);
-  return '<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;color:#1d1b22;font-size:14px;line-height:1.55">' +
-    '<div style="height:4px;background:#6a1b9a"></div>' +
-    '<div style="padding:22px 4px 6px"><div style="font-size:12px;letter-spacing:1.5px;color:#6e6878">REPÚBLICA TOCAH DO COELHO</div>' +
-    '<div style="font-size:20px;font-weight:bold;margin-top:4px">Comprovante do aluguel de ' + mesTxt + '</div></div>' +
-    '<p style="margin:10px 4px">Olá, pessoal.</p>' +
-    '<p style="margin:10px 4px">O aluguel de <b>' + mesTxt + '</b> foi pago à <b>' + escRecibo_(c.imobiliaria) + '</b>. Segue em anexo o comprovante completo, com o resumo financeiro da casa, a caixinha e o aluguel de cada morador.</p>' +
-    '<table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:14px">' +
-    linhaEmailRecibo_('Pago à ' + escRecibo_(c.imobiliaria), '<b>' + brlRecibo_(c.valor) + '</b>') +
-    linhaEmailRecibo_('Data do pagamento', dataBrRecibo_(c.pagoEm) + ' · ' + c.forma) +
-    (c.cxAdicionado ? linhaEmailRecibo_('Adicionado na caixinha', '+ ' + brlRecibo_(c.cxAdicionado)) : '') +
-    linhaEmailRecibo_('Novo total da caixinha', '<b style="color:#1b6e45">' + brlRecibo_(c.cxNovo) + '</b>') +
-    '</table>' +
-    consumoEmailHtml_(c.dados && c.dados.consumo, imgs) +
-    '<p style="margin:10px 4px;color:#6e6878;font-size:13px">Guardem este e-mail como comprovante. Dúvidas ou divergências, é só responder esta mensagem.</p>' +
-    '<p style="margin:18px 4px 0">Atenciosamente,<br><b>' + escRecibo_(responsavel) + '</b><br><span style="color:#6e6878;font-size:13px">Responsável financeiro · República Tocah do Coelho</span></p></div>';
+  var d = c.dados || {};
+  var casa = d.casa || {};
+  var aluguelCasa = ((casa.itens || []).filter(function (it) { return /aluguel/i.test(it[0]); })[0] || [])[1] || 0;
+  var contasMes = Math.max(0, (casa.totalFixo || 0) - aluguelCasa);
+  var n = casa.moradores || (d.moradores || []).length || 5;
+  var logo = '';
+  if (RECIBO_LOGO_B64) {
+    if (imgs) {
+      imgs.logoTocah = Utilities.newBlob(Utilities.base64Decode(RECIBO_LOGO_B64), 'image/jpeg', 'logo.jpg');
+      logo = 'cid:logoTocah';
+    } else logo = 'data:image/jpeg;base64,' + RECIBO_LOGO_B64;
+  }
+  var tile = function (rotulo, valor, sub, cor) {
+    return '<td style="width:33.33%;padding:0 3px;vertical-align:top">' +
+      '<div style="background:#ffffff;border:1px solid #ece6f2;border-radius:12px;padding:12px 6px;text-align:center">' +
+      '<div style="font-size:10px;letter-spacing:.6px;color:#8a8494;text-transform:uppercase">' + rotulo + '</div>' +
+      '<div style="font-size:17px;font-weight:bold;color:' + (cor || '#1d1b22') + ';margin-top:4px">' + valor + '</div>' +
+      '<div style="font-size:11.5px;color:#8a8494;margin-top:2px">' + sub + '</div></div></td>';
+  };
+  return '<div style="background:#f4f0f8;padding:18px 10px;font-family:Helvetica,Arial,sans-serif;color:#1d1b22">' +
+    '<div style="max-width:600px;margin:0 auto">' +
+    // Cabeçalho
+    '<div style="background:#4a148c;background-image:linear-gradient(135deg,#6a1b9a,#38006b);border-radius:16px;padding:22px 22px 20px;color:#ffffff">' +
+    '<table role="presentation" style="width:100%;border-collapse:collapse"><tr>' +
+    (logo ? '<td style="width:52px;vertical-align:middle"><img src="' + logo + '" width="44" height="44" alt="" style="display:block;border-radius:50%;border:2px solid rgba(255,255,255,.6)"></td>' : '') +
+    '<td style="vertical-align:middle;font-size:12px;letter-spacing:1.6px;opacity:.85">REPÚBLICA TOCAH DO COELHO</td>' +
+    '<td style="text-align:right;vertical-align:middle"><span style="display:inline-block;background:#ffffff;color:#1b6e45;border-radius:20px;padding:4px 10px;font-size:11.5px;font-weight:bold;white-space:nowrap">&#10003; PAGO</span></td></tr></table>' +
+    '<div style="font-size:15px;margin-top:16px;opacity:.9">Aluguel de ' + mesSo + ' pago à ' + escRecibo_(c.imobiliaria) + '</div>' +
+    '<div style="font-size:38px;font-weight:bold;letter-spacing:-.5px;margin-top:2px">' + brlRecibo_(c.valor) + '</div>' +
+    '<div style="font-size:13px;opacity:.8;margin-top:2px">' + dataBrRecibo_(c.pagoEm) + ' · ' + escRecibo_(c.forma) + ' · comprovante nº ' + escRecibo_(c.numero) + '</div>' +
+    '</div>' +
+    // Números do mês
+    '<table role="presentation" style="width:100%;border-collapse:collapse;table-layout:fixed;margin:12px 0 4px"><tr>' +
+    tile('Caixinha', brlRecibo_(c.cxNovo), c.cxAdicionado ? '+ ' + brlRecibo_(c.cxAdicionado) + ' este mês' : 'saldo atual', '#1b6e45') +
+    tile('Contas da casa', brlRecibo_(contasMes), 'água, luz, net, IPTU…') +
+    tile('Por morador', brlRecibo_(contasMes / n), 'das contas, ÷ ' + n) +
+    '</tr></table>' +
+    consumoEmailHtml_(d.consumo, imgs) +
+    // Rodapé
+    '<div style="background:#ffffff;border:1px solid #ece6f2;border-radius:12px;padding:14px 16px;margin-top:12px;font-size:13px;color:#4a4453">' +
+    '&#128206; O <b>comprovante completo em PDF</b> (resumo da casa, caixinha e aluguel de cada morador) está em anexo. Guardem este e-mail; dúvidas, é só responder.' +
+    '<div style="margin-top:10px;color:#1d1b22"><b>' + escRecibo_(responsavel) + '</b> <span style="color:#8a8494">· responsável financeiro</span></div></div>' +
+    '</div></div>';
 }
 
-/** Análise de consumo (luz em kWh, água em m³) contra a referência ideal, com o que fazer. */
+/** Consumo do mês em dois cartões lado a lado (luz e água) + o principal recado e as ações que mais economizam. */
 function consumoEmailHtml_(k, imgs) {
   if (!k || !k.contas || !k.contas.length) return '';
-  var cor = { ok: '#1b6e45', atencao: '#a15c00', alto: '#b3261e' };
+  var cor = { ok: '#1b6e45', atencao: '#b26a00', alto: '#c62828' };
   var fundo = { ok: '#e8f5ee', atencao: '#fff4e5', alto: '#fdecea' };
-  var rotulo = { ok: 'DENTRO DO IDEAL', atencao: 'ACIMA DO IDEAL', alto: 'MUITO ACIMA DO IDEAL' };
+  var rotulo = { ok: 'no ideal', atencao: 'acima do ideal', alto: 'muito acima' };
   var icone = { 'Luz': '&#9889;', 'Água': '&#128167;' };
   var fmt = function (v, casas) { return Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: casas || 0, maximumFractionDigits: casas || 0 }); };
   var qtd = function (ct, v) { return ct.unidade === 'kWh' ? fmt(v) + ' kWh' : fmt(v, v % 1 ? 1 : 0) + ' m³'; };
-  var linha = function (a, b) { return '<tr><td style="padding:5px 0;color:#6e6878;font-size:13px">' + a + '</td><td style="padding:5px 0;text-align:right;font-size:13px">' + b + '</td></tr>'; };
-  var barra = function (ct) {
-    var max = Math.max(ct.consumo, ct.limite) * 1.08;
-    var pc = function (v) { return Math.max(2, Math.min(100, Math.round(v / max * 100))); };
-    return '<table role="presentation" style="width:100%;border-collapse:collapse;margin:8px 0 2px"><tr>' +
-      '<td style="width:' + pc(ct.consumo) + '%;height:10px;background:' + cor[ct.status] + ';border-radius:5px 0 0 5px"></td>' +
-      '<td style="background:#ece8f1;border-radius:0 5px 5px 0"></td></tr></table>' +
-      '<div style="font-size:11px;color:#6e6878">Ideal: ' + qtd(ct, ct.ideal) + ' · limite aceitável: ' + qtd(ct, ct.limite) + '</div>';
-  };
-  var cards = k.contas.map(function (ct) {
-    var acoes = (ct.acoes || []).map(function (a) {
-      var ganho = a.reais ? ' <span style="color:#1b6e45;white-space:nowrap">≈ −' + brlRecibo_(a.reais) + '/mês</span>' : '';
-      return '<li style="margin:0 0 6px">' + escRecibo_(a.texto) + ganho + '</li>';
-    }).join('');
-    var notas = (ct.notas || []).map(function (n) { return '<div style="margin:6px 0 0;font-size:12.5px;color:#4a4453">&#9888;&#65039; ' + escRecibo_(n) + '</div>'; }).join('');
-    return '<div style="border:1px solid #e3dde9;border-radius:10px;padding:14px 14px 10px;margin:0 0 12px">' +
-      '<table role="presentation" style="width:100%;border-collapse:collapse"><tr>' +
-      '<td style="font-size:16px;font-weight:bold">' + (icone[ct.conta] || '') + ' ' + escRecibo_(ct.conta) + ' · ' + brlRecibo_(ct.valor) + '</td>' +
-      '<td style="text-align:right"><span style="display:inline-block;padding:3px 8px;border-radius:20px;font-size:11px;font-weight:bold;letter-spacing:.5px;color:' + cor[ct.status] + ';background:' + fundo[ct.status] + '">' + rotulo[ct.status] + '</span></td></tr></table>' +
-      barra(ct) +
-      '<table role="presentation" style="width:100%;border-collapse:collapse;margin-top:6px">' +
-      linha('Consumo estimado', '<b>' + qtd(ct, ct.consumo) + '</b> (' + escRecibo_(ct.porPessoaTxt) + ')') +
-      linha('Referência ideal', escRecibo_(ct.referencia)) +
-      linha('Conta se estivesse no ideal', brlRecibo_(ct.custoIdeal)) +
-      (ct.status !== 'ok' ? linha('Gasto acima do ideal', '<b style="color:' + cor[ct.status] + '">' + brlRecibo_(ct.excesso) + ' (+' + ct.excessoPct + '%)</b>') : '') +
-      (ct.anterior ? linha('Mês anterior', qtd(ct, ct.anterior.consumo) + ' · ' + brlRecibo_(ct.anterior.valor)) : '') +
-      '</table>' + notas +
-      (acoes ? '<div style="margin:10px 0 4px;font-size:13px;font-weight:bold">O que fazer</div><ul style="margin:0;padding-left:18px;font-size:13px">' + acoes + '</ul>' : '') +
-      '</div>';
+  var cartoes = k.contas.map(function (ct) {
+    var pc = Math.max(4, Math.min(94, Math.round((ct.consumo / Math.max(ct.consumo * 1.06, ct.limite * 1.1)) * 100)));
+    return '<td style="width:50%;padding:0 4px;vertical-align:top"><div style="background:#ffffff;border:1px solid #ece6f2;border-radius:12px;padding:14px">' +
+      '<table role="presentation" style="width:100%;border-collapse:collapse"><tr><td style="font-size:13px;color:#6e6878">' + (icone[ct.conta] || '') + ' ' + ct.conta + ' · ' + brlRecibo_(ct.valor) + '</td></tr></table>' +
+      '<div style="font-size:26px;font-weight:bold;margin:6px 0 0">' + qtd(ct, ct.consumo) + '</div>' +
+      '<div style="font-size:12px;color:#6e6878">' + escRecibo_(ct.porPessoaTxt) + '</div>' +
+      // barra com marca do ideal
+      '<table role="presentation" style="width:100%;border-collapse:collapse;margin:10px 0 4px;table-layout:fixed"><tr>' +
+      '<td style="width:' + pc + '%;height:8px;background:' + cor[ct.status] + ';border-radius:4px 0 0 4px;font-size:0;line-height:0">&nbsp;</td>' +
+      '<td style="height:8px;background:#ece8f1;border-radius:0 4px 4px 0;font-size:0;line-height:0">&nbsp;</td></tr></table>' +
+      '<div style="font-size:11.5px;color:#8a8494">ideal ' + qtd(ct, ct.ideal) + '</div>' +
+      '<div style="margin-top:8px"><span style="display:inline-block;border-radius:20px;padding:3px 9px;font-size:11.5px;font-weight:bold;color:' + cor[ct.status] + ';background:' + fundo[ct.status] + '">' +
+      (ct.status === 'ok' ? '&#10003; ' + rotulo.ok : '+' + ct.excessoPct + '% · ' + rotulo[ct.status]) + '</span></div>' +
+      (ct.status !== 'ok' ? '<div style="font-size:12px;color:#4a4453;margin-top:6px">' + brlRecibo_(ct.excesso) + ' a mais que no ideal</div>' : '') +
+      '</div></td>';
   }).join('');
-  var resumo = k.acima && k.acima.length
-    ? '<p style="margin:0 0 12px;font-size:14px"><b>' + k.acima.join(' e ') + (k.acima.length > 1 ? ' estão' : ' está') + ' acima do ideal.</b> Se voltassem à referência, a casa gastaria cerca de <b>' + brlRecibo_(k.economiaPossivel) + ' a menos por mês</b> (' + brlRecibo_(k.economiaPossivel / (k.moradores || 5)) + ' por morador).</p>'
-    : '<p style="margin:0 0 12px;font-size:14px">Luz e água dentro do consumo ideal para ' + (k.moradores || 5) + ' pessoas. Boa, pessoal!</p>';
-  return '<div style="margin:22px 4px 8px">' +
-    '<div style="font-size:12px;letter-spacing:1.5px;color:#6a1b9a;font-weight:bold;margin-bottom:8px">ANÁLISE DE CONSUMO DO MÊS</div>' +
-    resumo + cards + graficosAnoHtml_(k.historico, k, imgs) +
-    '<p style="margin:4px 0 0;font-size:11.5px;color:#8a8494">Consumo estimado a partir do valor das contas, com as tarifas de 2026 da CPFL Paulista (≈ ' + brlRecibo_(k.contas[0].preco || 0.96) + '/kWh com impostos, bandeira verde) e da Sanasa (água + esgoto). O número exato de kWh e m³ está impresso na fatura.</p>' +
-    '</div>';
+  // Recado principal: o primeiro aviso de cada conta, curto.
+  var recados = k.contas.filter(function (ct) { return ct.notas && ct.notas.length; }).map(function (ct) {
+    return '<tr><td style="padding:6px 0;vertical-align:top;width:22px">' + (icone[ct.conta] || '') + '</td><td style="padding:6px 0;font-size:13px;color:#4a4453">' + escRecibo_(ct.notas[0]) + '</td></tr>';
+  }).join('');
+  // As 3 ações que mais economizam, das duas contas juntas.
+  var acoes = [];
+  k.contas.forEach(function (ct) { (ct.acoes || []).forEach(function (a) { if (a.reais) acoes.push({ t: a.texto, r: a.reais, ic: icone[ct.conta] }); }); });
+  acoes.sort(function (a, b) { return b.r - a.r; });
+  var top = acoes.slice(0, 3).map(function (a) {
+    return '<tr><td style="padding:7px 0;border-top:1px solid #f0ebf5;font-size:13px">' + a.ic + ' ' + escRecibo_(a.t.split(' (')[0].split(':')[0]) + '</td>' +
+      '<td style="padding:7px 0 7px 10px;border-top:1px solid #f0ebf5;text-align:right;white-space:nowrap;font-size:13px;font-weight:bold;color:#1b6e45">−' + brlRecibo_(a.r) + '</td></tr>';
+  }).join('');
+  var titulo = k.acima && k.acima.length
+    ? (k.acima.join(' e ') + (k.acima.length > 1 ? ' acima do ideal' : ' acima do ideal')) + ' · dá para economizar ~' + brlRecibo_(k.economiaPossivel) + '/mês'
+    : 'Luz e água dentro do ideal. Boa, pessoal!';
+  return '<div style="margin:18px 4px 8px;font-size:12px;letter-spacing:1.4px;color:#6a1b9a;font-weight:bold">CONSUMO DO MÊS</div>' +
+    '<div style="margin:0 4px 10px;font-size:15px;font-weight:bold">' + titulo + '</div>' +
+    '<table role="presentation" style="width:100%;border-collapse:collapse"><tr>' + cartoes + '</tr></table>' +
+    (recados || top ? '<div style="background:#ffffff;border:1px solid #ece6f2;border-radius:12px;padding:12px 16px;margin:10px 4px 0">' +
+      (recados ? '<table role="presentation" style="width:100%;border-collapse:collapse">' + recados + '</table>' : '') +
+      (top ? '<div style="font-size:12px;letter-spacing:1px;color:#6a1b9a;font-weight:bold;margin:' + (recados ? '10px' : '0') + ' 0 2px">O QUE MAIS ECONOMIZA</div><table role="presentation" style="width:100%;border-collapse:collapse">' + top + '</table>' : '') +
+      '</div>' : '') +
+    graficosAnoHtml_(k.historico, k, imgs) +
+    '<div style="margin:6px 6px 0;font-size:10.5px;color:#9a94a3">Estimativa pelo valor das contas (tarifas 2026 CPFL Paulista ≈ ' + brlRecibo_(k.contas[0].preco || 0.96) + '/kWh e Sanasa). Ideal: 60 kWh e 110 L de água por pessoa. Curva verde = tendência (média gaussiana).</div>';
 }
 
 /* ---------- Gráficos do último ano ----------
@@ -632,13 +663,13 @@ function graficosAnoHtml_(h, k, imgs) {
     });
   };
   var luz = graficoImagemHtml_(h, imgs, {
-    cid: 'graficoLuz', titulo: '&#9889; Luz · consumo estimado (kWh)',
+    cid: 'graficoLuz', titulo: '&#9889; Luz <span style="font-weight:normal;color:#8a8494">· kWh por mês</span>',
     cols: consumoCols('kwh', 'idealKwh', 'luz'), curva: h.map(function (x) { return x.kwh || 0; }),
     rotulo: function (x) { return x.luz > 0 ? curto(x.kwh) : '<span style="color:#b0aab8">sem<br>conta</span>'; },
     legenda: legendaConsumo_() + 'Média do ano: <b>' + (mediaDe('Luz') != null ? fmt(mediaDe('Luz')) + ' kWh/mês</b> · ' : '</b>') + brlRecibo_(media('luz')) + '/mês',
   });
   var agua = graficoImagemHtml_(h, imgs, {
-    cid: 'graficoAgua', titulo: '&#128167; Água · consumo estimado (m³)',
+    cid: 'graficoAgua', titulo: '&#128167; Água <span style="font-weight:normal;color:#8a8494">· m³ por mês</span>',
     cols: consumoCols('m3', 'idealM3', 'agua'), curva: h.map(function (x) { return x.m3 || 0; }),
     rotulo: function (x) { return x.agua > 0 ? fmt(x.m3) : '<span style="color:#b0aab8">sem<br>conta</span>'; },
     legenda: legendaConsumo_() + 'Média do ano: <b>' + (mediaDe('Água') != null ? fmt(mediaDe('Água'), 1) + ' m³/mês</b> · ' : '</b>') + brlRecibo_(media('agua')) + '/mês',
@@ -646,7 +677,7 @@ function graficosAnoHtml_(h, k, imgs) {
   var total = h.reduce(function (t, x) { return t + (x.contas || 0); }, 0);
   var n = (h[h.length - 1] && h[h.length - 1].moradores) || 5;
   var contas = graficoImagemHtml_(h, imgs, {
-    cid: 'graficoContas', titulo: '&#127968; Contas da casa por mês (R$, sem o aluguel)',
+    cid: 'graficoContas', titulo: '&#127968; Contas da casa <span style="font-weight:normal;color:#8a8494">· R$ por mês, sem aluguel</span>',
     cols: h.map(function (x) {
       var a = x.agua || 0, l = x.luz || 0, o = Math.max(0, (x.contas || 0) - a - l);
       return { atual: x.atual, segs: [{ v: a, cor: '#1e88e5' }, { v: l, cor: '#f2a900' }, { v: o, cor: '#bdb5c8' }] };
@@ -656,9 +687,8 @@ function graficosAnoHtml_(h, k, imgs) {
     legenda: quadradinho_('#1e88e5') + ' água &nbsp; ' + quadradinho_('#f2a900') + ' luz &nbsp; ' + quadradinho_('#bdb5c8') + ' internet, IPTU e caixinha &nbsp; ' + tracoCurva_() + ' tendência<br>' +
       'No ano: <b>' + brlRecibo_(total) + '</b> (média ' + brlRecibo_(total / h.length) + '/mês, ' + brlRecibo_(total / h.length / n) + ' por morador)',
   });
-  return '<div style="margin:18px 0 6px;font-size:12px;letter-spacing:1.5px;color:#6a1b9a;font-weight:bold">ÚLTIMOS 12 MESES</div>' +
-    luz + agua + contas +
-    '<p style="margin:0 0 10px;font-size:11px;color:#8a8494">A curva é a tendência do consumo: média móvel com pesos de uma curva gaussiana (cada mês pesa mais nos vizinhos próximos), o que espalha as contas que vieram juntas e mostra o comportamento real da casa.</p>';
+  return '<div style="margin:18px 4px 8px;font-size:12px;letter-spacing:1.4px;color:#6a1b9a;font-weight:bold">ÚLTIMOS 12 MESES</div>' +
+    luz + agua + contas;
 }
 
 function quadradinho_(cor) { return '<span style="display:inline-block;width:9px;height:9px;background:' + cor + ';border-radius:2px"></span>'; }
@@ -681,7 +711,7 @@ function graficoImagemHtml_(h, imgs, o) {
   var meses = h.map(function (x) {
     return '<td style="padding:4px 0 0;text-align:center;font-size:9.5px;line-height:12px;color:' + (x.atual ? '#4a148c' : '#8a8494') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + '">' + x.rotulo.replace('/', '<br>') + '</td>';
   }).join('');
-  return '<div style="border:1px solid #e3dde9;border-radius:10px;padding:12px 10px 10px;margin:0 0 12px">' +
+  return '<div style="background:#ffffff;border:1px solid #ece6f2;border-radius:12px;padding:14px 12px 12px;margin:0 4px 10px">' +
     '<div style="font-size:14px;font-weight:bold;margin:0 0 8px 2px">' + o.titulo + '</div>' +
     '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed">' +
     '<tr>' + topo + '</tr>' +
