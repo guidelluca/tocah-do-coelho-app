@@ -540,15 +540,15 @@ function enviarComprovantePorEmail_(c, para, teste, cc) {
   return enviarEmail_(opts);
 }
 
-/** Corpo do e-mail do comprovante (o mesmo do envio do dia 15): curto, direto e fácil de ler. */
+/** Corpo do e-mail do comprovante (o mesmo do envio do dia 15). Documento formal do pagamento; consumo vem depois, como informativo. */
 function corpoEmailComprovante_(c, imgs) {
-  var mesSo = mesPorExtensoRecibo_(c.mes).split(' de ')[0];
+  var mesTxt = mesPorExtensoRecibo_(c.mes);
   var responsavel = configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO);
   var d = c.dados || {};
-  var casa = d.casa || {};
-  var aluguelCasa = ((casa.itens || []).filter(function (it) { return /aluguel/i.test(it[0]); })[0] || [])[1] || 0;
-  var contasMes = Math.max(0, (casa.totalFixo || 0) - aluguelCasa);
-  var n = casa.moradores || (d.moradores || []).length || 5;
+  var codigo = codigoRecibo_({ numero: c.numero, morador: 'CASA', valor: c.valor, pagoEm: c.pagoEm });
+  var codigoTxt = codigo.replace(/(.{5})/, '$1-');
+  var linkVerif = urlVerificacao_(c.numero, codigo);
+  var T = { tinta: '#1f1b24', sub: '#6b6573', linha: '#e6e1ec', roxo: '#5b1a86', ok: '#1b6e45' };
   var logo = '';
   if (RECIBO_LOGO_B64) {
     if (imgs) {
@@ -556,68 +556,85 @@ function corpoEmailComprovante_(c, imgs) {
       logo = 'cid:logoTocah';
     } else logo = 'data:image/jpeg;base64,' + RECIBO_LOGO_B64;
   }
-  return '<div style="background:#f4f0f8;padding:16px 8px;font-family:Helvetica,Arial,sans-serif;color:#1d1b22;font-size:15px;line-height:1.5">' +
-    '<div style="max-width:560px;margin:0 auto">' +
-    // 1. Pago
-    '<div style="background:#5b168a;background-image:linear-gradient(135deg,#6a1b9a,#38006b);border-radius:16px;padding:20px;color:#ffffff">' +
+  var rot = function (t) { return '<div style="font-size:10.5px;letter-spacing:1.1px;text-transform:uppercase;color:' + T.sub + '">' + t + '</div>'; };
+  var campo = function (r, v) { return '<td style="width:50%;padding:10px 0;vertical-align:top;border-top:1px solid ' + T.linha + '">' + rot(r) + '<div style="font-size:14.5px;margin-top:2px">' + v + '</div></td>'; };
+  var sit = { CONFIRMADO: ['Pago', T.ok], INFORMADO: ['Informado', '#9a5b00'], PENDENTE: ['Pendente', '#a32020'] };
+  var moradores = (d.moradores || []).map(function (m) {
+    var st = sit[m.situacao] || sit.PENDENTE;
+    return '<tr><td style="padding:9px 0;border-top:1px solid ' + T.linha + ';font-size:14px">' + escRecibo_(primeiroNome_(m.nome)) + '</td>' +
+      '<td style="padding:9px 0;border-top:1px solid ' + T.linha + ';font-size:14px;text-align:right;font-variant-numeric:tabular-nums">' + brlRecibo_(m.total) + '</td>' +
+      '<td style="padding:9px 0 9px 12px;border-top:1px solid ' + T.linha + ';font-size:11px;letter-spacing:.6px;text-transform:uppercase;text-align:right;color:' + st[1] + ';font-weight:bold;width:84px">' + st[0] + '</td></tr>';
+  }).join('');
+  var totalMor = (d.moradores || []).reduce(function (t, m) { return t + (Number(m.total) || 0); }, 0);
+  return '<div style="background:#f3f1f6;padding:20px 8px;font-family:Helvetica,Arial,sans-serif;color:' + T.tinta + ';font-size:14.5px;line-height:1.5">' +
+    '<div style="max-width:580px;margin:0 auto;background:#ffffff;border:1px solid ' + T.linha + ';border-radius:6px;overflow:hidden">' +
+    '<div style="height:4px;background:' + T.roxo + '"></div>' +
+    '<div style="padding:22px 26px 6px">' +
+    // Cabeçalho
     '<table role="presentation" style="width:100%;border-collapse:collapse"><tr>' +
-    (logo ? '<td style="width:50px"><img src="' + logo + '" width="40" height="40" alt="" style="display:block;border-radius:50%"></td>' : '') +
-    '<td style="font-size:14px">Aluguel de <b>' + mesSo + '</b></td>' +
-    '<td style="text-align:right"><span style="background:#ffffff;color:#1b6e45;border-radius:20px;padding:4px 10px;font-size:12px;font-weight:bold;white-space:nowrap">&#10003; PAGO</span></td></tr></table>' +
-    '<div style="font-size:36px;font-weight:bold;margin-top:12px;line-height:1.1">' + brlRecibo_(c.valor) + '</div>' +
-    '<div style="font-size:13px;opacity:.85;margin-top:4px">para ' + escRecibo_(c.imobiliaria) + ' · ' + dataBrRecibo_(c.pagoEm) + '</div>' +
+    (logo ? '<td style="width:48px;vertical-align:middle"><img src="' + logo + '" width="38" height="38" alt="" style="display:block;border-radius:50%"></td>' : '') +
+    '<td style="vertical-align:middle"><div style="font-size:14px;font-weight:bold">República Tocah do Coelho</div><div style="font-size:12px;color:' + T.sub + '">Campinas · SP</div></td>' +
+    '<td style="vertical-align:middle;text-align:right">' + rot('Comprovante nº') + '<div style="font-size:15px;font-weight:bold;font-family:Menlo,Consolas,monospace">' + escRecibo_(c.numero) + '</div></td></tr></table>' +
+    // Título e valor
+    '<div style="margin:22px 0 4px;font-size:20px;font-weight:bold">Comprovante de pagamento de aluguel</div>' +
+    '<div style="font-size:13.5px;color:' + T.sub + '">Competência: ' + mesTxt + ' &nbsp;·&nbsp; <span style="color:' + T.ok + ';font-weight:bold">Pagamento efetuado</span></div>' +
+    '<div style="background:#f7f4fa;border-left:3px solid ' + T.roxo + ';padding:14px 16px;margin:16px 0 6px">' + rot('Valor pago') +
+    '<div style="font-size:30px;font-weight:bold;letter-spacing:-.3px;margin-top:2px;font-variant-numeric:tabular-nums">' + brlRecibo_(c.valor) + '</div>' +
+    '<div style="font-size:12px;color:' + T.sub + '">' + escRecibo_(valorPorExtenso_(c.valor)) + '</div></div>' +
+    '<table role="presentation" style="width:100%;border-collapse:collapse;margin-top:10px"><tr>' +
+    campo('Favorecido', escRecibo_(c.imobiliaria)) + campo('Data do pagamento', dataBrRecibo_(c.pagoEm)) + '</tr><tr>' +
+    campo('Forma de pagamento', escRecibo_(c.forma)) +
+    campo('Código de autenticidade', '<a href="' + linkVerif + '" style="color:' + T.roxo + ';text-decoration:none;font-family:Menlo,Consolas,monospace;font-weight:bold">' + codigoTxt + '</a> <span style="font-size:11px;color:' + T.sub + '">(verificar)</span>') +
+    '</tr></table>' +
+    '<p style="margin:14px 0 4px;font-size:13.5px;color:#3f3946">Declaro que o aluguel do imóvel referente a <b>' + mesTxt + '</b> foi pago à ' + escRecibo_(c.imobiliaria) + ' em ' + dataBrRecibo_(c.pagoEm) + ', no valor de ' + brlRecibo_(c.valor) + '. O comprovante completo, com o resumo financeiro da casa, segue em anexo (PDF).</p>' +
+    // Rateio
+    (moradores ? '<div style="margin:22px 0 2px;font-size:13px;font-weight:bold">Valor do mês por morador <span style="font-weight:normal;color:#6b6573">(aluguel, contas e acertos)</span></div>' +
+      '<table role="presentation" style="width:100%;border-collapse:collapse">' + moradores +
+      '<tr><td style="padding:9px 0;border-top:2px solid ' + T.tinta + ';font-size:14px;font-weight:bold">Total</td><td style="padding:9px 0;border-top:2px solid ' + T.tinta + ';font-size:14px;font-weight:bold;text-align:right">' + brlRecibo_(totalMor) + '</td><td style="border-top:2px solid ' + T.tinta + '"></td></tr></table>' : '') +
+    // Caixinha
+    '<table role="presentation" style="width:100%;border-collapse:collapse;margin-top:16px"><tr>' +
+    campo('Fundo da casa (caixinha)', '<b style="color:' + T.ok + '">' + brlRecibo_(c.cxNovo) + '</b>') +
+    campo('Aporte do mês', c.cxAdicionado ? '+ ' + brlRecibo_(c.cxAdicionado) : '—') + '</tr></table>' +
+    // Assinatura
+    '<div style="margin:22px 0 18px;padding-top:14px;border-top:1px solid ' + T.linha + '">' +
+    '<div style="font-size:14px;font-weight:bold">' + escRecibo_(responsavel) + '</div>' +
+    '<div style="font-size:12.5px;color:' + T.sub + '">Responsável financeiro · República Tocah do Coelho</div></div>' +
     '</div>' +
-    // 2. Resumo
-    blocoEmail_(
-      linhaResumo_('&#128055; Caixinha', '<b style="color:#1b6e45">' + brlRecibo_(c.cxNovo) + '</b>' + (c.cxAdicionado ? '<br><span style="font-size:12px;color:#8a8494">+ ' + brlRecibo_(c.cxAdicionado) + ' este mês</span>' : '')) +
-      linhaResumo_('&#127968; Contas da casa', '<b>' + brlRecibo_(contasMes) + '</b><br><span style="font-size:12px;color:#8a8494">' + brlRecibo_(contasMes / n) + ' por morador</span>', true)
-    ) +
+    // Informativo de consumo
     consumoEmailHtml_(d.consumo, imgs) +
-    // Rodapé
-    '<p style="margin:14px 6px 0;font-size:13px;color:#6e6878">&#128206; Comprovante completo em PDF no anexo. Dúvidas, é só responder.<br>' +
-    '<b style="color:#1d1b22">' + escRecibo_(responsavel) + '</b> · responsável financeiro</p>' +
+    '<div style="background:#faf9fb;border-top:1px solid ' + T.linha + ';padding:12px 26px;font-size:11.5px;color:' + T.sub + '">Documento de controle interno da república, sem valor fiscal. Dúvidas ou divergências: responda este e-mail.</div>' +
     '</div></div>';
 }
 
-function blocoEmail_(html, titulo) {
-  return (titulo ? '<div style="margin:18px 6px 6px;font-size:12px;letter-spacing:1.3px;color:#6a1b9a;font-weight:bold">' + titulo + '</div>' : '') +
-    '<div style="background:#ffffff;border-radius:14px;padding:4px 16px;margin-top:' + (titulo ? '0' : '10px') + '"><table role="presentation" style="width:100%;border-collapse:collapse">' + html + '</table></div>';
-}
-
-function linhaResumo_(rotulo, valor, ultima) {
-  return '<tr><td style="padding:12px 0;' + (ultima ? '' : 'border-bottom:1px solid #f0ebf5;') + 'font-size:15px;vertical-align:top">' + rotulo + '</td>' +
-    '<td style="padding:12px 0;' + (ultima ? '' : 'border-bottom:1px solid #f0ebf5;') + 'text-align:right;font-size:16px;vertical-align:top">' + valor + '</td></tr>';
-}
-
-/** Consumo: uma linha por conta, um aviso curto, duas dicas e os gráficos de luz e água. */
+/** Informativo de consumo: tabela sóbria, observações, recomendações e gráficos de luz e água. */
 function consumoEmailHtml_(k, imgs) {
   if (!k || !k.contas || !k.contas.length) return '';
-  var cor = { ok: '#1b6e45', atencao: '#b26a00', alto: '#c62828' };
-  var bola = { ok: '&#128994;', atencao: '&#128993;', alto: '&#128308;' };
-  var icone = { 'Luz': '&#9889;', 'Água': '&#128167;' };
+  var T = { sub: '#6b6573', linha: '#e6e1ec' };
+  var cor = { ok: '#1b6e45', atencao: '#9a5b00', alto: '#a32020' };
   var fmt = function (v, casas) { return Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: casas || 0, maximumFractionDigits: casas || 0 }); };
   var qtd = function (ct, v) { return ct.unidade === 'kWh' ? fmt(v) + ' kWh' : fmt(v, v % 1 ? 1 : 0) + ' m³'; };
-  var linhas = k.contas.map(function (ct, i) {
-    var ultima = i === k.contas.length - 1;
-    var sit = ct.status === 'ok'
-      ? '<span style="color:' + cor.ok + ';font-weight:bold">no ideal</span>'
-      : '<span style="color:' + cor[ct.status] + ';font-weight:bold">+' + ct.excessoPct + '%</span><br><span style="font-size:12px;color:#8a8494">' + brlRecibo_(ct.excesso) + ' a mais</span>';
-    return linhaResumo_(
-      icone[ct.conta] + ' <b>' + ct.conta + '</b> ' + qtd(ct, ct.consumo) + '<br><span style="font-size:12px;color:#8a8494">conta ' + brlRecibo_(ct.valor) + ' · ideal ' + qtd(ct, ct.ideal) + '</span>',
-      bola[ct.status] + ' ' + sit, ultima);
+  var th = function (t, dir) { return '<td style="padding:6px 0;font-size:10.5px;letter-spacing:1px;text-transform:uppercase;color:' + T.sub + ';text-align:' + (dir || 'left') + '">' + t + '</td>'; };
+  var linhas = k.contas.map(function (ct) {
+    var td = function (v, dir, extra) { return '<td style="padding:9px 0;border-top:1px solid ' + T.linha + ';font-size:13.5px;text-align:' + (dir || 'left') + ';' + (extra || '') + '">' + v + '</td>'; };
+    return '<tr>' + td('<b>' + ct.conta + '</b><br><span style="font-size:12px;color:' + T.sub + '">' + brlRecibo_(ct.valor) + '</span>') +
+      td(qtd(ct, ct.consumo) + '<br><span style="font-size:12px;color:' + T.sub + '">ideal ' + qtd(ct, ct.ideal) + '</span>', 'right') +
+      td(ct.status === 'ok' ? 'No ideal' : '+' + ct.excessoPct + '%<br><span style="font-size:12px;font-weight:normal;color:' + T.sub + '">' + brlRecibo_(ct.excesso) + ' acima</span>', 'right', 'font-weight:bold;color:' + cor[ct.status]) + '</tr>';
   }).join('');
-  var avisos = k.contas.map(function (ct) { var a = avisoCurto_(ct); return a ? '<li style="margin:0 0 6px">' + a + '</li>' : ''; }).join('');
+  var avisos = k.contas.map(function (ct) { var a = avisoCurto_(ct); return a ? '<li style="margin:0 0 4px">' + a + '</li>' : ''; }).join('');
   var acoes = [];
   k.contas.forEach(function (ct) { (ct.acoes || []).forEach(function (a) { if (a.reais) acoes.push({ t: a.texto, r: a.reais }); }); });
   acoes.sort(function (a, b) { return b.r - a.r; });
   var dicas = acoes.slice(0, 2).map(function (a) {
-    return '<li style="margin:0 0 6px">' + escRecibo_(a.t.split(/[(,;:]/)[0].trim()) + ' <b style="color:#1b6e45;white-space:nowrap">−' + brlRecibo_(a.r) + '/mês</b></li>';
+    return '<li style="margin:0 0 4px">' + escRecibo_(a.t.split(/[(,;:]/)[0].trim()) + ': economia estimada de ' + brlRecibo_(a.r) + '/mês</li>';
   }).join('');
-  var titulo = k.acima && k.acima.length ? 'CONSUMO · DÁ PARA ECONOMIZAR ~' + brlRecibo_(k.economiaPossivel).toUpperCase() + '/MÊS' : 'CONSUMO · TUDO NO IDEAL &#127881;';
-  return blocoEmail_(linhas, titulo) +
-    (avisos ? '<div style="background:#fff7e8;border-radius:14px;padding:12px 16px 6px;margin-top:10px;font-size:14px"><b>&#9888;&#65039; Atenção</b><ul style="margin:6px 0 0;padding-left:18px">' + avisos + '</ul></div>' : '') +
-    (dicas ? '<div style="background:#e9f6ef;border-radius:14px;padding:12px 16px 6px;margin-top:10px;font-size:14px"><b>&#128161; Para economizar</b><ul style="margin:6px 0 0;padding-left:18px">' + dicas + '</ul></div>' : '') +
-    graficosAnoHtml_(k.historico, k, imgs);
+  return '<div style="border-top:1px solid ' + T.linha + ';padding:18px 26px 8px">' +
+    '<div style="font-size:13px;font-weight:bold">Informativo de consumo <span style="font-weight:normal;color:' + T.sub + '">· ' + (k.acima && k.acima.length ? 'potencial de economia de ' + brlRecibo_(k.economiaPossivel) + '/mês' : 'dentro do ideal') + '</span></div>' +
+    '<table role="presentation" style="width:100%;border-collapse:collapse;margin-top:6px"><tr>' + th('Conta') + th('Consumo estimado', 'right') + th('Variação', 'right') + '</tr>' + linhas + '</table>' +
+    (avisos ? '<div style="font-size:12px;font-weight:bold;margin:14px 0 4px">Observações</div><ul style="margin:0;padding-left:18px;font-size:13px;color:#3f3946">' + avisos + '</ul>' : '') +
+    (dicas ? '<div style="font-size:12px;font-weight:bold;margin:12px 0 4px">Recomendações</div><ul style="margin:0;padding-left:18px;font-size:13px;color:#3f3946">' + dicas + '</ul>' : '') +
+    graficosAnoHtml_(k.historico, k, imgs) +
+    '<div style="font-size:11px;color:' + T.sub + ';margin:4px 0 6px">Consumo estimado pelo valor das contas (tarifas 2026 CPFL Paulista e Sanasa). Referência: 60 kWh e 110 L de água por pessoa/mês e dia. Linha verde: tendência (média gaussiana).</div>' +
+    '</div>';
 }
 
 /** Uma frase curta com o recado mais importante de cada conta. */
@@ -654,13 +671,13 @@ function graficosAnoHtml_(h, k, imgs) {
     });
   };
   var luz = graficoImagemHtml_(h, imgs, {
-    cid: 'graficoLuz', titulo: '&#9889; Luz <span style="font-weight:normal;color:#8a8494">· kWh por mês</span>',
+    cid: 'graficoLuz', titulo: 'Luz <span style="font-weight:normal;color:#8a8494">· kWh por mês</span>',
     cols: consumoCols('kwh', 'idealKwh', 'luz'), curva: h.map(function (x) { return x.kwh || 0; }),
     rotulo: function (x) { return x.luz > 0 ? curto(x.kwh) : '<span style="color:#b0aab8">—</span>'; },
     legenda: legendaConsumo_() + 'média ' + (mediaDe('Luz') != null ? '<b>' + fmt(mediaDe('Luz')) + ' kWh</b>' : '<b>' + brlRecibo_(media('luz')) + '</b>') + '/mês',
   });
   var agua = graficoImagemHtml_(h, imgs, {
-    cid: 'graficoAgua', titulo: '&#128167; Água <span style="font-weight:normal;color:#8a8494">· m³ por mês</span>',
+    cid: 'graficoAgua', titulo: 'Água <span style="font-weight:normal;color:#8a8494">· m³ por mês</span>',
     cols: consumoCols('m3', 'idealM3', 'agua'), curva: h.map(function (x) { return x.m3 || 0; }),
     rotulo: function (x) { return x.agua > 0 ? fmt(x.m3) : '<span style="color:#b0aab8">—</span>'; },
     legenda: legendaConsumo_() + 'média ' + (mediaDe('Água') != null ? '<b>' + fmt(mediaDe('Água'), 1) + ' m³</b>' : '<b>' + brlRecibo_(media('agua')) + '</b>') + '/mês',
@@ -678,8 +695,7 @@ function graficosAnoHtml_(h, k, imgs) {
     legenda: quadradinho_('#1e88e5') + ' água &nbsp; ' + quadradinho_('#f2a900') + ' luz &nbsp; ' + quadradinho_('#bdb5c8') + ' internet, IPTU e caixinha &nbsp; ' + tracoCurva_() + ' tendência<br>' +
       'No ano: <b>' + brlRecibo_(total) + '</b> (média ' + brlRecibo_(total / h.length) + '/mês, ' + brlRecibo_(total / h.length / n) + ' por morador)',
   });
-  return '<div style="margin:18px 6px 6px;font-size:12px;letter-spacing:1.3px;color:#6a1b9a;font-weight:bold">ÚLTIMOS 12 MESES</div>' +
-    luz + agua;
+  return '<div style="font-size:12px;font-weight:bold;margin:16px 0 6px">Últimos 12 meses</div>' + luz + agua;
 }
 
 function quadradinho_(cor) { return '<span style="display:inline-block;width:9px;height:9px;background:' + cor + ';border-radius:2px"></span>'; }
@@ -701,8 +717,8 @@ function graficoImagemHtml_(h, imgs, o) {
   var meses = h.map(function (x) {
     return '<td style="padding:4px 0 0;text-align:center;font-size:9.5px;line-height:12px;color:' + (x.atual ? '#4a148c' : '#8a8494') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + '">' + x.rotulo.replace('/', '<br>') + '</td>';
   }).join('');
-  return '<div style="background:#ffffff;border-radius:14px;padding:14px 12px 12px;margin:0 0 10px">' +
-    '<div style="font-size:14px;font-weight:bold;margin:0 0 8px 2px">' + o.titulo + '</div>' +
+  return '<div style="border:1px solid #e6e1ec;border-radius:4px;padding:12px 10px 10px;margin:0 0 10px">' +
+    '<div style="font-size:13px;font-weight:bold;margin:0 0 8px 2px">' + o.titulo + '</div>' +
     '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed">' +
     '<tr>' + topo + '</tr>' +
     '<tr><td colspan="' + n + '" style="padding:0;border-bottom:1px solid #cfc8d8"><img src="' + src + '" width="100%" alt="Gráfico" style="display:block;width:100%;height:auto;border:0"></td></tr>' +
