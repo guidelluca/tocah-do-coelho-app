@@ -92,27 +92,31 @@ function enviarReciboPorEmail_(r, para, teste) {
   var mesTxt = mesPorExtensoRecibo_(r.mes);
   var adminEmail = emailDe_('GUILHERME');
   var nome = primeiroNome_(r.morador);
-  var corpo =
-    '<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;color:#1d1b22;font-size:14px;line-height:1.55">' +
-    '<div style="height:4px;background:#6a1b9a"></div>' +
-    '<div style="padding:22px 4px 6px"><div style="font-size:12px;letter-spacing:1.5px;color:#6e6878">REPÚBLICA TOCAH DO COELHO</div>' +
-    '<div style="font-size:20px;font-weight:bold;margin-top:4px">Recibo de pagamento nº ' + r.numero + '</div></div>' +
-    '<p style="margin:10px 4px">Olá, ' + nome + '.</p>' +
-    '<p style="margin:10px 4px">Confirmamos o recebimento da sua cota do aluguel e das despesas da casa referente a <b>' + mesTxt + '</b>. O recibo em PDF segue em anexo.</p>' +
-    '<table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:14px">' +
-    linhaEmailRecibo_('Valor recebido', '<b>' + brlRecibo_(r.valor) + '</b>') +
-    linhaEmailRecibo_('Data do pagamento', dataBrRecibo_(r.pagoEm)) +
-    linhaEmailRecibo_('Forma de pagamento', r.forma) +
-    linhaEmailRecibo_('Situação', '<b style="color:#1b6e45">Quitado</b>') +
-    '</table>' +
-    '<p style="margin:10px 4px;color:#6e6878;font-size:13px">Guarde este e-mail como comprovante. Em caso de divergência, responda esta mensagem.</p>' +
-    '<p style="margin:18px 4px 0">Atenciosamente,<br><b>' + configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO) + '</b><br><span style="color:#6e6878;font-size:13px">Responsável financeiro · República Tocah do Coelho</span></p>' +
-    '</div>';
+  var codigoR = codigoRecibo_(r).replace(/(.{5})/, '$1-');
+  var imagensR = {};
+  var corpo = emailInstitucional_({
+    tipo: 'Recibo nº ' + r.numero,
+    autenticidade: codigoR,
+    conteudo: emailTitulo_('Recibo de pagamento', 'Cota do aluguel e despesas da casa · competência ' + mesTxt) +
+      '<p style="margin:0 0 14px;font-size:13.5px">Prezado(a) ' + escRecibo_(nome) + ', confirmamos o recebimento do pagamento abaixo. O recibo em PDF segue anexo.</p>' +
+      emailValor_('Valor recebido', brlRecibo_(r.valor), 'QUITADO', EMAIL_T.ok, valorPorExtenso_(r.valor)) +
+      emailSecao_('Dados do pagamento') +
+      emailDados_([
+        ['Pagador', escRecibo_(r.morador)],
+        ['Recebedor', escRecibo_(configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO))],
+        ['Data do pagamento', dataBrRecibo_(r.pagoEm)],
+        ['Forma de pagamento', escRecibo_(r.forma)],
+        ['Competência', mesTxt],
+        ['Número do recibo', '<span style="font-family:Courier New,monospace">' + escRecibo_(r.numero) + '</span>'],
+        ['Código de autenticação', '<span style="font-family:Courier New,monospace">' + codigoR + '</span>'],
+      ]) + emailAssinatura_(),
+  }, imagensR);
   var opts = {
     to: para,
     subject: (teste ? '[TESTE] ' : '') + 'Recibo de pagamento nº ' + r.numero + ' · aluguel de ' + mesTxt + ' · República Tocah do Coelho',
     htmlBody: corpo,
     attachments: [pdf],
+    inlineImages: imagensR,
     name: 'República Tocah do Coelho',
     push: false, // a notificação no celular o servidor já mandou na hora da confirmação
   };
@@ -540,15 +544,14 @@ function enviarComprovantePorEmail_(c, para, teste, cc) {
   return enviarEmail_(opts);
 }
 
-/** Corpo do e-mail do comprovante (o mesmo do envio do dia 15). Documento formal do pagamento; consumo vem depois, como informativo. */
-function corpoEmailComprovante_(c, imgs) {
-  var mesTxt = mesPorExtensoRecibo_(c.mes);
-  var responsavel = configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO);
-  var d = c.dados || {};
-  var codigo = codigoRecibo_({ numero: c.numero, morador: 'CASA', valor: c.valor, pagoEm: c.pagoEm });
-  var codigoTxt = codigo.replace(/(.{5})/, '$1-');
-  var linkVerif = urlVerificacao_(c.numero, codigo);
-  var T = { tinta: '#1f1b24', sub: '#6b6573', linha: '#e6e1ec', roxo: '#5b1a86', ok: '#1b6e45' };
+/* =====================================================================
+ * MODELO INSTITUCIONAL DOS E-MAILS FINANCEIROS (comprovante, recibo, prévia, extrato)
+ * Visual sóbrio de instituição financeira: faixa escura, tabelas com fios finos, sem cores vivas.
+ * ===================================================================== */
+var EMAIL_T = { tinta: '#1a1a1a', sub: '#666666', fio: '#dddddd', faixa: '#241336', fundo: '#efefef', ok: '#2e6b3f', alerta: '#8a5a00', erro: '#9b2c2c', link: '#3b2a7a' };
+
+function emailInstitucional_(o, imgs) {
+  var T = EMAIL_T;
   var logo = '';
   if (RECIBO_LOGO_B64) {
     if (imgs) {
@@ -556,84 +559,128 @@ function corpoEmailComprovante_(c, imgs) {
       logo = 'cid:logoTocah';
     } else logo = 'data:image/jpeg;base64,' + RECIBO_LOGO_B64;
   }
-  var rot = function (t) { return '<div style="font-size:10.5px;letter-spacing:1.1px;text-transform:uppercase;color:' + T.sub + '">' + t + '</div>'; };
-  var campo = function (r, v) { return '<td style="width:50%;padding:10px 0;vertical-align:top;border-top:1px solid ' + T.linha + '">' + rot(r) + '<div style="font-size:14.5px;margin-top:2px">' + v + '</div></td>'; };
-  var sit = { CONFIRMADO: ['Pago', T.ok], INFORMADO: ['Informado', '#9a5b00'], PENDENTE: ['Pendente', '#a32020'] };
-  var moradores = (d.moradores || []).map(function (m) {
-    var st = sit[m.situacao] || sit.PENDENTE;
-    return '<tr><td style="padding:9px 0;border-top:1px solid ' + T.linha + ';font-size:14px">' + escRecibo_(primeiroNome_(m.nome)) + '</td>' +
-      '<td style="padding:9px 0;border-top:1px solid ' + T.linha + ';font-size:14px;text-align:right;font-variant-numeric:tabular-nums">' + brlRecibo_(m.total) + '</td>' +
-      '<td style="padding:9px 0 9px 12px;border-top:1px solid ' + T.linha + ';font-size:11px;letter-spacing:.6px;text-transform:uppercase;text-align:right;color:' + st[1] + ';font-weight:bold;width:84px">' + st[0] + '</td></tr>';
-  }).join('');
-  var totalMor = (d.moradores || []).reduce(function (t, m) { return t + (Number(m.total) || 0); }, 0);
-  return '<div style="background:#f3f1f6;padding:20px 8px;font-family:Helvetica,Arial,sans-serif;color:' + T.tinta + ';font-size:14.5px;line-height:1.5">' +
-    '<div style="max-width:580px;margin:0 auto;background:#ffffff;border:1px solid ' + T.linha + ';border-radius:6px;overflow:hidden">' +
-    '<div style="height:4px;background:' + T.roxo + '"></div>' +
-    '<div style="padding:22px 26px 6px">' +
-    // Cabeçalho
-    '<table role="presentation" style="width:100%;border-collapse:collapse"><tr>' +
-    (logo ? '<td style="width:48px;vertical-align:middle"><img src="' + logo + '" width="38" height="38" alt="" style="display:block;border-radius:50%"></td>' : '') +
-    '<td style="vertical-align:middle"><div style="font-size:14px;font-weight:bold">República Tocah do Coelho</div><div style="font-size:12px;color:' + T.sub + '">Campinas · SP</div></td>' +
-    '<td style="vertical-align:middle;text-align:right">' + rot('Comprovante nº') + '<div style="font-size:15px;font-weight:bold;font-family:Menlo,Consolas,monospace">' + escRecibo_(c.numero) + '</div></td></tr></table>' +
-    // Título e valor
-    '<div style="margin:22px 0 4px;font-size:20px;font-weight:bold">Comprovante de pagamento de aluguel</div>' +
-    '<div style="font-size:13.5px;color:' + T.sub + '">Competência: ' + mesTxt + ' &nbsp;·&nbsp; <span style="color:' + T.ok + ';font-weight:bold">Pagamento efetuado</span></div>' +
-    '<div style="background:#f7f4fa;border-left:3px solid ' + T.roxo + ';padding:14px 16px;margin:16px 0 6px">' + rot('Valor pago') +
-    '<div style="font-size:30px;font-weight:bold;letter-spacing:-.3px;margin-top:2px;font-variant-numeric:tabular-nums">' + brlRecibo_(c.valor) + '</div>' +
-    '<div style="font-size:12px;color:' + T.sub + '">' + escRecibo_(valorPorExtenso_(c.valor)) + '</div></div>' +
-    '<table role="presentation" style="width:100%;border-collapse:collapse;margin-top:10px"><tr>' +
-    campo('Favorecido', escRecibo_(c.imobiliaria)) + campo('Data do pagamento', dataBrRecibo_(c.pagoEm)) + '</tr><tr>' +
-    campo('Forma de pagamento', escRecibo_(c.forma)) +
-    campo('Código de autenticidade', '<a href="' + linkVerif + '" style="color:' + T.roxo + ';text-decoration:none;font-family:Menlo,Consolas,monospace;font-weight:bold">' + codigoTxt + '</a> <span style="font-size:11px;color:' + T.sub + '">(verificar)</span>') +
-    '</tr></table>' +
-    '<p style="margin:14px 0 4px;font-size:13.5px;color:#3f3946">Declaro que o aluguel do imóvel referente a <b>' + mesTxt + '</b> foi pago à ' + escRecibo_(c.imobiliaria) + ' em ' + dataBrRecibo_(c.pagoEm) + ', no valor de ' + brlRecibo_(c.valor) + '. O comprovante completo, com o resumo financeiro da casa, segue em anexo (PDF).</p>' +
-    // Rateio
-    (moradores ? '<div style="margin:22px 0 2px;font-size:13px;font-weight:bold">Valor do mês por morador <span style="font-weight:normal;color:#6b6573">(aluguel, contas e acertos)</span></div>' +
-      '<table role="presentation" style="width:100%;border-collapse:collapse">' + moradores +
-      '<tr><td style="padding:9px 0;border-top:2px solid ' + T.tinta + ';font-size:14px;font-weight:bold">Total</td><td style="padding:9px 0;border-top:2px solid ' + T.tinta + ';font-size:14px;font-weight:bold;text-align:right">' + brlRecibo_(totalMor) + '</td><td style="border-top:2px solid ' + T.tinta + '"></td></tr></table>' : '') +
-    // Caixinha
-    '<table role="presentation" style="width:100%;border-collapse:collapse;margin-top:16px"><tr>' +
-    campo('Fundo da casa (caixinha)', '<b style="color:' + T.ok + '">' + brlRecibo_(c.cxNovo) + '</b>') +
-    campo('Aporte do mês', c.cxAdicionado ? '+ ' + brlRecibo_(c.cxAdicionado) : '—') + '</tr></table>' +
-    // Assinatura
-    '<div style="margin:22px 0 18px;padding-top:14px;border-top:1px solid ' + T.linha + '">' +
-    '<div style="font-size:14px;font-weight:bold">' + escRecibo_(responsavel) + '</div>' +
-    '<div style="font-size:12.5px;color:' + T.sub + '">Responsável financeiro · República Tocah do Coelho</div></div>' +
-    '</div>' +
-    // Informativo de consumo
-    consumoEmailHtml_(d.consumo, imgs) +
-    '<div style="background:#faf9fb;border-top:1px solid ' + T.linha + ';padding:12px 26px;font-size:11.5px;color:' + T.sub + '">Documento de controle interno da república, sem valor fiscal. Dúvidas ou divergências: responda este e-mail.</div>' +
+  return '<div style="background:' + T.fundo + ';padding:24px 8px;font-family:Arial,Helvetica,sans-serif;color:' + T.tinta + ';font-size:14px;line-height:1.5">' +
+    '<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #d6d6d6">' +
+    '<div style="background:' + T.faixa + ';padding:14px 24px"><table role="presentation" style="width:100%;border-collapse:collapse"><tr>' +
+    (logo ? '<td style="width:38px;vertical-align:middle"><img src="' + logo + '" width="28" height="28" alt="" style="display:block;border-radius:50%"></td>' : '') +
+    '<td style="vertical-align:middle;color:#ffffff;font-size:12px;letter-spacing:2px;font-weight:bold">REPÚBLICA TOCAH DO COELHO</td>' +
+    '<td style="vertical-align:middle;text-align:right;color:#cbbfd8;font-size:11px;letter-spacing:1.4px">' + escRecibo_(String(o.tipo || '').toUpperCase()) + '</td></tr></table></div>' +
+    '<div style="padding:26px 28px 8px">' + o.conteudo + '</div>' +
+    '<div style="background:#f6f6f6;border-top:1px solid ' + T.fio + ';padding:14px 28px;font-size:11px;line-height:1.55;color:#777777">' +
+    'Mensagem automática do controle financeiro da República Tocah do Coelho (Campinas/SP). Documento de controle interno, sem valor fiscal.' +
+    (o.autenticidade ? ' A autenticidade deste documento pode ser conferida pelo código <span style="font-family:Courier New,monospace">' + o.autenticidade + '</span>.' : '') +
+    ' Em caso de divergência, responda a este e-mail.</div>' +
     '</div></div>';
 }
 
-/** Informativo de consumo: tabela sóbria, observações, recomendações e gráficos de luz e água. */
+function emailTitulo_(titulo, sub) {
+  return '<div style="font-size:21px;color:' + EMAIL_T.tinta + ';margin:0 0 2px">' + titulo + '</div>' +
+    (sub ? '<div style="font-size:13px;color:' + EMAIL_T.sub + ';margin-bottom:18px">' + sub + '</div>' : '');
+}
+
+function emailSecao_(t) {
+  return '<div style="font-size:11px;font-weight:bold;letter-spacing:1.3px;color:' + EMAIL_T.tinta + ';text-transform:uppercase;margin:22px 0 0;padding-bottom:6px;border-bottom:1px solid ' + EMAIL_T.tinta + '">' + t + '</div>';
+}
+
+/** Tabela de dados (rótulo à esquerda, valor à direita, fios finos). */
+function emailDados_(linhas) {
+  return '<table role="presentation" style="width:100%;border-collapse:collapse">' + linhas.map(function (l) {
+    return '<tr><td style="padding:9px 0;border-bottom:1px solid ' + EMAIL_T.fio + ';color:' + EMAIL_T.sub + ';font-size:13px;vertical-align:top">' + l[0] + '</td>' +
+      '<td style="padding:9px 0 9px 12px;border-bottom:1px solid ' + EMAIL_T.fio + ';text-align:right;font-size:13.5px;vertical-align:top">' + l[1] + '</td></tr>';
+  }).join('') + '</table>';
+}
+
+/** Quadro do valor principal. */
+function emailValor_(rotulo, valor, situacao, corSit, extenso) {
+  return '<table role="presentation" style="width:100%;border-collapse:collapse;border:1px solid ' + EMAIL_T.fio + ';background:#fafafa"><tr>' +
+    '<td style="padding:14px 16px;vertical-align:middle"><div style="font-size:11px;letter-spacing:1px;color:' + EMAIL_T.sub + ';text-transform:uppercase">' + rotulo + '</div>' +
+    '<div style="font-size:26px;font-weight:bold;margin-top:2px">' + valor + '</div>' +
+    (extenso ? '<div style="font-size:11.5px;color:' + EMAIL_T.sub + '">' + escRecibo_(extenso) + '</div>' : '') + '</td>' +
+    (situacao ? '<td style="padding:14px 16px;text-align:right;vertical-align:middle;white-space:nowrap"><div style="font-size:11px;letter-spacing:1px;color:' + EMAIL_T.sub + ';text-transform:uppercase">Situação</div>' +
+      '<div style="font-size:13px;font-weight:bold;color:' + (corSit || EMAIL_T.ok) + ';margin-top:3px">' + situacao + '</div></td>' : '') +
+    '</tr></table>';
+}
+
+function emailAssinatura_() {
+  return '<div style="margin:24px 0 18px;font-size:13px;color:' + EMAIL_T.sub + '">Emitido por<br><span style="color:' + EMAIL_T.tinta + ';font-weight:bold;font-size:14px">' +
+    escRecibo_(configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO)) + '</span><br>Responsável financeiro · República Tocah do Coelho</div>';
+}
+
+/** Corpo do e-mail do comprovante (o mesmo do envio do dia 15). */
+function corpoEmailComprovante_(c, imgs) {
+  var T = EMAIL_T;
+  var mesTxt = mesPorExtensoRecibo_(c.mes);
+  var d = c.dados || {};
+  var codigo = codigoRecibo_({ numero: c.numero, morador: 'CASA', valor: c.valor, pagoEm: c.pagoEm });
+  var codigoTxt = codigo.replace(/(.{5})/, '$1-');
+  var linkVerif = urlVerificacao_(c.numero, codigo);
+  var emitido = c.emitidoEm instanceof Date ? c.emitidoEm : new Date();
+  var sit = { CONFIRMADO: ['LIQUIDADO', T.ok], INFORMADO: ['INFORMADO', T.alerta], PENDENTE: ['EM ABERTO', T.erro] };
+  var mor = d.moradores || [];
+  var totalMor = mor.reduce(function (t, m) { return t + (Number(m.total) || 0); }, 0);
+  var tabMor = mor.length ? '<table role="presentation" style="width:100%;border-collapse:collapse">' +
+    '<tr><td style="padding:8px 0 6px;font-size:11px;color:' + T.sub + ';letter-spacing:.8px">MORADOR</td><td style="padding:8px 0 6px;font-size:11px;color:' + T.sub + ';letter-spacing:.8px;text-align:right">VALOR DO MÊS</td><td style="padding:8px 0 6px;font-size:11px;color:' + T.sub + ';letter-spacing:.8px;text-align:right;width:96px">SITUAÇÃO</td></tr>' +
+    mor.map(function (m) {
+      var st = sit[m.situacao] || sit.PENDENTE;
+      return '<tr><td style="padding:8px 0;border-top:1px solid ' + T.fio + ';font-size:13.5px">' + escRecibo_(primeiroNome_(m.nome)) + '</td>' +
+        '<td style="padding:8px 0;border-top:1px solid ' + T.fio + ';font-size:13.5px;text-align:right">' + brlRecibo_(m.total) + '</td>' +
+        '<td style="padding:8px 0;border-top:1px solid ' + T.fio + ';font-size:11px;letter-spacing:.6px;text-align:right;color:' + st[1] + ';font-weight:bold">' + st[0] + '</td></tr>';
+    }).join('') +
+    '<tr><td style="padding:8px 0;border-top:1px solid ' + T.tinta + ';font-size:13.5px;font-weight:bold">Total</td><td style="padding:8px 0;border-top:1px solid ' + T.tinta + ';font-size:13.5px;font-weight:bold;text-align:right">' + brlRecibo_(totalMor) + '</td><td style="border-top:1px solid ' + T.tinta + '"></td></tr></table>' : '';
+  var conteudo =
+    emailTitulo_('Comprovante de pagamento', 'Aluguel do imóvel · competência ' + mesTxt) +
+    emailValor_('Valor pago', brlRecibo_(c.valor), 'LIQUIDADO', T.ok, valorPorExtenso_(c.valor)) +
+    emailSecao_('Dados do pagamento') +
+    emailDados_([
+      ['Favorecido', escRecibo_(c.imobiliaria)],
+      ['Data do pagamento', dataBrRecibo_(c.pagoEm)],
+      ['Forma de pagamento', escRecibo_(c.forma)],
+      ['Competência', mesTxt],
+      ['Número do comprovante', '<span style="font-family:Courier New,monospace">' + escRecibo_(c.numero) + '</span>'],
+      ['Data e hora da emissão', Utilities.formatDate(emitido, 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm')],
+      ['Código de autenticação', '<a href="' + linkVerif + '" style="color:' + T.link + ';font-family:Courier New,monospace;text-decoration:underline">' + codigoTxt + '</a>'],
+    ]) +
+    '<p style="margin:14px 0 0;font-size:12.5px;color:#444444">Declaramos que o aluguel do imóvel referente a ' + mesTxt + ' foi pago à ' + escRecibo_(c.imobiliaria) + ' em ' + dataBrRecibo_(c.pagoEm) + ', no valor de ' + brlRecibo_(c.valor) + ' (' + escRecibo_(valorPorExtenso_(c.valor)) + '). O comprovante completo segue anexo em PDF.</p>' +
+    (tabMor ? emailSecao_('Valores do mês por morador') + tabMor : '') +
+    emailSecao_('Fundo da casa (caixinha)') +
+    emailDados_([
+      ['Saldo anterior', brlRecibo_(c.cxAnterior)],
+      ['Aporte do mês', c.cxAdicionado ? '+ ' + brlRecibo_(c.cxAdicionado) : '—'],
+      ['Saldo atual', '<b>' + brlRecibo_(c.cxNovo) + '</b>'],
+    ]) +
+    emailAssinatura_() +
+    consumoEmailHtml_(d.consumo, imgs);
+  return emailInstitucional_({ tipo: 'Comprovante nº ' + c.numero, conteudo: conteudo, autenticidade: codigoTxt }, imgs);
+}
+
+/** Informativo de consumo (luz e água): tabela, observações, recomendações e gráficos. */
 function consumoEmailHtml_(k, imgs) {
   if (!k || !k.contas || !k.contas.length) return '';
-  var T = { sub: '#6b6573', linha: '#e6e1ec' };
-  var cor = { ok: '#1b6e45', atencao: '#9a5b00', alto: '#a32020' };
+  var T = EMAIL_T;
+  var cor = { ok: T.ok, atencao: T.alerta, alto: T.erro };
   var fmt = function (v, casas) { return Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: casas || 0, maximumFractionDigits: casas || 0 }); };
   var qtd = function (ct, v) { return ct.unidade === 'kWh' ? fmt(v) + ' kWh' : fmt(v, v % 1 ? 1 : 0) + ' m³'; };
-  var th = function (t, dir) { return '<td style="padding:6px 0;font-size:10.5px;letter-spacing:1px;text-transform:uppercase;color:' + T.sub + ';text-align:' + (dir || 'left') + '">' + t + '</td>'; };
+  var th = function (t, dir) { return '<td style="padding:8px 0 6px;font-size:11px;letter-spacing:.8px;color:' + T.sub + ';text-align:' + (dir || 'left') + '">' + t + '</td>'; };
+  var td = function (v, dir, extra) { return '<td style="padding:8px 0;border-top:1px solid ' + T.fio + ';font-size:13.5px;text-align:' + (dir || 'left') + ';' + (extra || '') + '">' + v + '</td>'; };
   var linhas = k.contas.map(function (ct) {
-    var td = function (v, dir, extra) { return '<td style="padding:9px 0;border-top:1px solid ' + T.linha + ';font-size:13.5px;text-align:' + (dir || 'left') + ';' + (extra || '') + '">' + v + '</td>'; };
-    return '<tr>' + td('<b>' + ct.conta + '</b><br><span style="font-size:12px;color:' + T.sub + '">' + brlRecibo_(ct.valor) + '</span>') +
-      td(qtd(ct, ct.consumo) + '<br><span style="font-size:12px;color:' + T.sub + '">ideal ' + qtd(ct, ct.ideal) + '</span>', 'right') +
-      td(ct.status === 'ok' ? 'No ideal' : '+' + ct.excessoPct + '%<br><span style="font-size:12px;font-weight:normal;color:' + T.sub + '">' + brlRecibo_(ct.excesso) + ' acima</span>', 'right', 'font-weight:bold;color:' + cor[ct.status]) + '</tr>';
+    return '<tr>' + td(ct.conta) + td(brlRecibo_(ct.valor), 'right') + td(qtd(ct, ct.consumo), 'right') + td(qtd(ct, ct.ideal), 'right', 'color:' + T.sub) +
+      td(ct.status === 'ok' ? 'No ideal' : '+' + ct.excessoPct + '%', 'right', 'font-weight:bold;color:' + cor[ct.status]) + '</tr>';
   }).join('');
   var avisos = k.contas.map(function (ct) { var a = avisoCurto_(ct); return a ? '<li style="margin:0 0 4px">' + a + '</li>' : ''; }).join('');
   var acoes = [];
   k.contas.forEach(function (ct) { (ct.acoes || []).forEach(function (a) { if (a.reais) acoes.push({ t: a.texto, r: a.reais }); }); });
   acoes.sort(function (a, b) { return b.r - a.r; });
   var dicas = acoes.slice(0, 2).map(function (a) {
-    return '<li style="margin:0 0 4px">' + escRecibo_(a.t.split(/[(,;:]/)[0].trim()) + ': economia estimada de ' + brlRecibo_(a.r) + '/mês</li>';
+    return '<li style="margin:0 0 4px">' + escRecibo_(a.t.split(/[(,;:]/)[0].trim()) + ' (economia estimada de ' + brlRecibo_(a.r) + ' por mês)</li>';
   }).join('');
-  return '<div style="border-top:1px solid ' + T.linha + ';padding:18px 26px 8px">' +
-    '<div style="font-size:13px;font-weight:bold">Informativo de consumo <span style="font-weight:normal;color:' + T.sub + '">· ' + (k.acima && k.acima.length ? 'potencial de economia de ' + brlRecibo_(k.economiaPossivel) + '/mês' : 'dentro do ideal') + '</span></div>' +
-    '<table role="presentation" style="width:100%;border-collapse:collapse;margin-top:6px"><tr>' + th('Conta') + th('Consumo estimado', 'right') + th('Variação', 'right') + '</tr>' + linhas + '</table>' +
-    (avisos ? '<div style="font-size:12px;font-weight:bold;margin:14px 0 4px">Observações</div><ul style="margin:0;padding-left:18px;font-size:13px;color:#3f3946">' + avisos + '</ul>' : '') +
-    (dicas ? '<div style="font-size:12px;font-weight:bold;margin:12px 0 4px">Recomendações</div><ul style="margin:0;padding-left:18px;font-size:13px;color:#3f3946">' + dicas + '</ul>' : '') +
+  return '<div style="border-top:1px solid ' + T.fio + ';margin:0 -28px;padding:4px 28px 6px;background:#fcfcfc">' +
+    emailSecao_('Informativo de consumo') +
+    '<div style="font-size:12.5px;color:' + T.sub + ';margin:8px 0 2px">' + (k.acima && k.acima.length ? 'Potencial de economia estimado: <b style="color:' + T.tinta + '">' + brlRecibo_(k.economiaPossivel) + ' por mês</b>.' : 'Consumo de luz e água dentro da referência.') + '</div>' +
+    '<table role="presentation" style="width:100%;border-collapse:collapse"><tr>' + th('CONTA') + th('VALOR', 'right') + th('CONSUMO', 'right') + th('REFERÊNCIA', 'right') + th('VARIAÇÃO', 'right') + '</tr>' + linhas + '</table>' +
+    (avisos ? '<div style="font-size:12px;font-weight:bold;margin:14px 0 4px">Observações</div><ul style="margin:0;padding-left:18px;font-size:12.5px;color:#444444">' + avisos + '</ul>' : '') +
+    (dicas ? '<div style="font-size:12px;font-weight:bold;margin:12px 0 4px">Recomendações</div><ul style="margin:0;padding-left:18px;font-size:12.5px;color:#444444">' + dicas + '</ul>' : '') +
     graficosAnoHtml_(k.historico, k, imgs) +
-    '<div style="font-size:11px;color:' + T.sub + ';margin:4px 0 6px">Consumo estimado pelo valor das contas (tarifas 2026 CPFL Paulista e Sanasa). Referência: 60 kWh e 110 L de água por pessoa/mês e dia. Linha verde: tendência (média gaussiana).</div>' +
+    '<div style="font-size:10.5px;color:#888888;margin:4px 0 10px">Consumo estimado a partir do valor das contas (tarifas 2026: CPFL Paulista ≈ ' + brlRecibo_(k.contas[0].preco || 0.96) + '/kWh com tributos; Sanasa, água e esgoto). Referência: 60 kWh por pessoa/mês e 110 litros de água por pessoa/dia. Linha de tendência: média ponderada gaussiana.</div>' +
     '</div>';
 }
 
@@ -667,17 +714,17 @@ function graficosAnoHtml_(h, k, imgs) {
   var consumoCols = function (campo, ideal, rs) {
     return h.map(function (x) {
       var v = x[campo] || 0, id = x[ideal] || 0, sem = !(x[rs] > 0);
-      return { vazio: sem, ideal: id, atual: x.atual, segs: sem ? [] : [{ v: Math.min(v, id), cor: x.atual ? '#4a148c' : '#9b75c4' }, { v: Math.max(0, v - id), cor: '#e0473c' }] };
+      return { vazio: sem, ideal: id, atual: x.atual, segs: sem ? [] : [{ v: Math.min(v, id), cor: x.atual ? '#2b3550' : '#8a93a8' }, { v: Math.max(0, v - id), cor: '#b45252' }] };
     });
   };
   var luz = graficoImagemHtml_(h, imgs, {
-    cid: 'graficoLuz', titulo: 'Luz <span style="font-weight:normal;color:#8a8494">· kWh por mês</span>',
+    cid: 'graficoLuz', titulo: 'Energia elétrica <span style="font-weight:normal;color:#777777">· kWh por mês</span>',
     cols: consumoCols('kwh', 'idealKwh', 'luz'), curva: h.map(function (x) { return x.kwh || 0; }),
     rotulo: function (x) { return x.luz > 0 ? curto(x.kwh) : '<span style="color:#b0aab8">—</span>'; },
     legenda: legendaConsumo_() + 'média ' + (mediaDe('Luz') != null ? '<b>' + fmt(mediaDe('Luz')) + ' kWh</b>' : '<b>' + brlRecibo_(media('luz')) + '</b>') + '/mês',
   });
   var agua = graficoImagemHtml_(h, imgs, {
-    cid: 'graficoAgua', titulo: 'Água <span style="font-weight:normal;color:#8a8494">· m³ por mês</span>',
+    cid: 'graficoAgua', titulo: 'Água e esgoto <span style="font-weight:normal;color:#777777">· m³ por mês</span>',
     cols: consumoCols('m3', 'idealM3', 'agua'), curva: h.map(function (x) { return x.m3 || 0; }),
     rotulo: function (x) { return x.agua > 0 ? fmt(x.m3) : '<span style="color:#b0aab8">—</span>'; },
     legenda: legendaConsumo_() + 'média ' + (mediaDe('Água') != null ? '<b>' + fmt(mediaDe('Água'), 1) + ' m³</b>' : '<b>' + brlRecibo_(media('agua')) + '</b>') + '/mês',
@@ -695,13 +742,13 @@ function graficosAnoHtml_(h, k, imgs) {
     legenda: quadradinho_('#1e88e5') + ' água &nbsp; ' + quadradinho_('#f2a900') + ' luz &nbsp; ' + quadradinho_('#bdb5c8') + ' internet, IPTU e caixinha &nbsp; ' + tracoCurva_() + ' tendência<br>' +
       'No ano: <b>' + brlRecibo_(total) + '</b> (média ' + brlRecibo_(total / h.length) + '/mês, ' + brlRecibo_(total / h.length / n) + ' por morador)',
   });
-  return '<div style="font-size:12px;font-weight:bold;margin:16px 0 6px">Últimos 12 meses</div>' + luz + agua;
+  return '<div style="font-size:12px;font-weight:bold;margin:16px 0 6px">Evolução nos últimos 12 meses</div>' + luz + agua;
 }
 
-function quadradinho_(cor) { return '<span style="display:inline-block;width:9px;height:9px;background:' + cor + ';border-radius:2px"></span>'; }
-function tracoCurva_() { return '<span style="display:inline-block;width:16px;height:3px;background:#12a37f;border-radius:2px;vertical-align:middle"></span>'; }
+function quadradinho_(cor) { return '<span style="display:inline-block;width:9px;height:9px;background:' + cor + '"></span>'; }
+function tracoCurva_() { return '<span style="display:inline-block;width:16px;height:2px;background:#1f5f52;vertical-align:middle"></span>'; }
 function legendaConsumo_() {
-  return quadradinho_('#e0473c') + ' acima do ideal &nbsp; ' + tracoCurva_() + ' tendência &nbsp; · &nbsp;';
+  return quadradinho_('#8a93a8') + ' até a referência &nbsp; ' + quadradinho_('#b45252') + ' acima &nbsp; ' + tracoCurva_() + ' tendência &nbsp; · &nbsp;';
 }
 
 /** Um gráfico: valores (HTML) · imagem com barras + curva · meses (HTML), tudo nas mesmas colunas. */
@@ -715,10 +762,10 @@ function graficoImagemHtml_(h, imgs, o) {
     return '<td style="width:' + w + ';padding:0 0 3px;text-align:center;vertical-align:bottom;font-size:10px;line-height:12px;color:' + (x.atual ? '#1d1b22' : '#6e6878') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + '">' + o.rotulo(x) + '</td>';
   }).join('');
   var meses = h.map(function (x) {
-    return '<td style="padding:4px 0 0;text-align:center;font-size:9.5px;line-height:12px;color:' + (x.atual ? '#4a148c' : '#8a8494') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + '">' + x.rotulo.replace('/', '<br>') + '</td>';
+    return '<td style="padding:4px 0 0;text-align:center;font-size:9.5px;line-height:12px;color:' + (x.atual ? '#1a1a1a' : '#888888') + ';font-weight:' + (x.atual ? 'bold' : 'normal') + '">' + x.rotulo.replace('/', '<br>') + '</td>';
   }).join('');
-  return '<div style="border:1px solid #e6e1ec;border-radius:4px;padding:12px 10px 10px;margin:0 0 10px">' +
-    '<div style="font-size:13px;font-weight:bold;margin:0 0 8px 2px">' + o.titulo + '</div>' +
+  return '<div style="border:1px solid #dddddd;background:#ffffff;padding:12px 10px 10px;margin:0 0 10px">' +
+    '<div style="font-size:12.5px;font-weight:bold;margin:0 0 8px 2px">' + o.titulo + '</div>' +
     '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;table-layout:fixed">' +
     '<tr>' + topo + '</tr>' +
     '<tr><td colspan="' + n + '" style="padding:0;border-bottom:1px solid #cfc8d8"><img src="' + src + '" width="100%" alt="Gráfico" style="display:block;width:100%;height:auto;border:0"></td></tr>' +
@@ -781,12 +828,12 @@ function graficoPng_(o) {
     if (c.vazio) { retangulo(x0, H - 6, x1, H, rgb('#ddd8e3'), 0); return; }
     var base = 0, segs = c.segs.filter(function (s) { return s.v > 0; });
     segs.forEach(function (s, k2) {
-      retangulo(x0, yDe(base + s.v), x1, yDe(base), rgb(s.cor), k2 === segs.length - 1 ? 6 : 0);
+      retangulo(x0, yDe(base + s.v), x1, yDe(base), rgb(s.cor), 0);
       base += s.v;
     });
   });
   // Ideal (tracejado em cada coluna)
-  var cinza = rgb('#3d3846');
+  var cinza = rgb('#555555');
   o.cols.forEach(function (c, i) {
     if (!c.ideal) return;
     var y = yDe(c.ideal);
@@ -822,14 +869,14 @@ function graficoPng_(o) {
     }
   };
   linha(9, '#ffffff');
-  linha(4.5, '#12a37f');
+  linha(4, '#1f5f52');
   o.curva.forEach(function (v, i) { // pontinho em cada mês
     var cx = (i + 0.5) * colW, cy = yDe(Math.max(0, suave(i)));
     for (var y = Math.floor(cy - 7); y <= cy + 7; y += 1) {
       for (var x = Math.floor(cx - 7); x <= cx + 7; x += 1) {
         var d = Math.sqrt((x + 0.5 - cx) * (x + 0.5 - cx) + (y + 0.5 - cy) * (y + 0.5 - cy));
         mistura(x, y, [255, 255, 255], 6.5 + 0.5 - d);
-        mistura(x, y, rgb('#12a37f'), 4.2 + 0.5 - d);
+        mistura(x, y, rgb('#1f5f52'), 3.6 + 0.5 - d);
       }
     }
   });
@@ -1323,14 +1370,22 @@ function enviarPreviaComprovante_() {
     if (a && a[1] && Math.abs((it[1] - a[1]) / a[1]) >= 0.5) alertas.push(it[0] + ': ' + brlRecibo_(a[1]) + ' → ' + brlRecibo_(it[1]));
   });
   var pend = (c.dados.moradores || []).filter(function (m) { return m.situacao !== 'CONFIRMADO'; }).map(function (m) { return primeiroNome_(m.nome); });
-  var html = '<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;margin:0 auto;color:#1d1b22;font-size:14px;line-height:1.55">' +
-    '<div style="height:4px;background:#a15c00"></div>' +
-    '<h2 style="margin:18px 0 6px">Prévia do comprovante de ' + mesTxt + '</h2>' +
-    '<p>Amanhã (dia ' + dia + ') este comprovante vai automaticamente para todos os moradores. Confira o PDF em anexo.</p>' +
-    (alertas.length ? '<p style="background:#fff4e5;padding:10px 12px;border-radius:8px"><b>Valores que mudaram muito em relação ao mês anterior:</b><br>' + alertas.map(escRecibo_).join('<br>') + '</p>' : '') +
-    (pend.length ? '<p style="background:#fdecea;padding:10px 12px;border-radius:8px"><b>Ainda sem pagamento confirmado no app:</b> ' + pend.join(', ') + '. Toque em "Recebi" no app para quem já pagou.</p>' : '') +
-    '<p style="color:#6e6878;font-size:13px">Se algo estiver errado, corrija a planilha hoje: o envio de amanhã usa os dados atualizados. Para não enviar, crie na Config a chave <b>comprovanteAutomatico</b> = não.</p></div>';
-  enviarEmail_({ to: admin, subject: '[PRÉVIA] Comprovante de ' + mesTxt + ' · sai amanhã para todos', htmlBody: html, attachments: [pdf], name: 'República Tocah do Coelho', push: false });
+  var imagensP = {};
+  var html = emailInstitucional_({
+    tipo: 'Prévia · uso interno',
+    conteudo: emailTitulo_('Prévia do comprovante de ' + mesTxt, 'Envio automático aos moradores programado para amanhã (dia ' + dia + ')') +
+      emailValor_('Valor a declarar', brlRecibo_(c.valor), 'AGUARDANDO ENVIO', EMAIL_T.alerta) +
+      emailSecao_('Pontos de conferência') +
+      emailDados_([
+        ['Favorecido', escRecibo_(c.imobiliaria)],
+        ['Data prevista do pagamento', dataBrRecibo_(c.pagoEm)],
+        ['Saldo da caixinha após o aporte', brlRecibo_(c.cxNovo)],
+        ['Pagamentos ainda não confirmados', pend.length ? '<span style="color:' + EMAIL_T.erro + '">' + escRecibo_(pend.join(', ')) + '</span>' : '<span style="color:' + EMAIL_T.ok + '">nenhum</span>'],
+        ['Variações acima de 50% no mês', alertas.length ? alertas.map(escRecibo_).join('<br>') : 'nenhuma'],
+      ]) +
+      '<p style="margin:14px 0 18px;font-size:12.5px;color:#444444">O PDF anexo é exatamente o documento que será enviado. Se algo estiver incorreto, ajuste a planilha hoje; o envio de amanhã usa os dados atualizados. Para suspender o envio, defina na aba Config a chave <b>comprovanteAutomatico</b> = não. Para pagamentos já recebidos, use "Recebi" no app.</p>',
+  }, imagensP);
+  enviarEmail_({ to: admin, subject: '[PRÉVIA] Comprovante de ' + mesTxt + ' · sai amanhã para todos', htmlBody: html, attachments: [pdf], inlineImages: imagensP, name: 'República Tocah do Coelho', push: false });
   registrarLog('Prévia do comprovante', 'enviada para o responsável financeiro');
 }
 
@@ -1402,13 +1457,17 @@ function enviarExtratosAnuais_(ano, soParaMim) {
     if (!para) return;
     var pdf = Utilities.newBlob(htmlExtratoAnual_(r, nome), 'text/html', 'extrato.html').getAs('application/pdf').setName('Extrato-anual-Tocah-' + ano + '-' + primeiroNome_(nome) + '.pdf');
     if (!soParaMim) arquivarPdf_(pdf.copyBlob(), ano);
+    var imagensE = {};
     enviarEmail_({
       to: para,
       subject: (soParaMim ? '[TESTE] ' : '') + 'Extrato anual ' + ano + ' · ' + primeiroNome_(nome) + ' · República Tocah do Coelho',
-      htmlBody: '<div style="font-family:Helvetica,Arial,sans-serif;font-size:14px;color:#1d1b22;max-width:560px;margin:0 auto"><div style="height:4px;background:#6a1b9a"></div>' +
-        '<h2 style="margin:18px 0 6px">Extrato anual ' + ano + '</h2><p>Olá, ' + primeiroNome_(nome) + '. Segue em anexo o resumo de tudo o que você pagou na casa em ' + ano + ', mês a mês, com o resumo da casa.</p>' +
-        '<p>Atenciosamente,<br><b>' + escRecibo_(configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO)) + '</b></p></div>',
-      attachments: [pdf], name: 'República Tocah do Coelho', replyTo: emailDe_('GUILHERME') || undefined, push: false,
+      htmlBody: emailInstitucional_({
+        tipo: 'Extrato anual ' + ano,
+        conteudo: emailTitulo_('Extrato anual de pagamentos', 'Exercício ' + ano + ' · ' + escRecibo_(nome)) +
+          '<p style="margin:0 0 6px;font-size:13.5px">Prezado(a) ' + escRecibo_(primeiroNome_(nome)) + ', segue anexo o extrato consolidado dos valores pagos à república em ' + ano + ', mês a mês, com o resumo das despesas da casa.</p>' +
+          emailAssinatura_(),
+      }, imagensE),
+      attachments: [pdf], inlineImages: imagensE, name: 'República Tocah do Coelho', replyTo: emailDe_('GUILHERME') || undefined, push: false,
     });
   });
   registrarLog('Extrato anual', ano + (soParaMim ? ' (teste)' : ' enviado para todos'));
