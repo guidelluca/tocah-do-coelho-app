@@ -126,7 +126,9 @@ function enviarReciboPorEmail_(r, para, teste) {
     push: false, // a notificação no celular o servidor já mandou na hora da confirmação
   };
   if (!teste && adminEmail && adminEmail !== para) opts.bcc = adminEmail;
-  return enviarEmail_(opts);
+  var ok = enviarEmail_(opts);
+  if (ok && !teste) arquivarPdf_(pdf.copyBlob(), Utilities.formatDate(r.pagoEm, 'America/Sao_Paulo', 'yyyy'), 'Recibos dos moradores');
+  return ok;
 }
 
 function linhaEmailRecibo_(rotulo, valor) {
@@ -1398,7 +1400,7 @@ function enviarPreviaComprovanteAgora() {
 }
 
 /** Pasta "Comprovantes Tocah/AAAA" no Drive, compartilhada (só leitura) com os moradores. */
-function pastaComprovantes_(ano) {
+function pastaComprovantes_(ano, sub) {
   var raizNome = 'Comprovantes Tocah do Coelho';
   var it = DriveApp.getFoldersByName(raizNome);
   var raiz = it.hasNext() ? it.next() : DriveApp.createFolder(raizNome);
@@ -1415,11 +1417,28 @@ function pastaComprovantes_(ano) {
     });
     props.setProperty(chave, emails);
   }
+  if (sub) {
+    var it3 = pasta.getFoldersByName(sub);
+    pasta = it3.hasNext() ? it3.next() : pasta.createFolder(sub);
+  }
   return pasta;
 }
 
+/** Salva no Drive da casa os PDFs dos recibos já enviados (não duplica os que já estão lá). */
+function arquivarRecibosEnviados() {
+  var aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(RECIBOS_ABA);
+  if (!aba || aba.getLastRow() < 2) return alertaSeguro_('Nenhum recibo na planilha.');
+  var n = 0;
+  aba.getRange(2, 1, aba.getLastRow() - 1, 13).getValues().forEach(function (linha) {
+    if (String(linha[reciboCol_('email')]).toUpperCase() !== 'ENVIADO' || String(linha[reciboCol_('status')]).toUpperCase() === 'CANCELADO') return;
+    var r = reciboDaLinha_(linha);
+    if (arquivarPdf_(pdfDoRecibo_(r), Utilities.formatDate(r.pagoEm, 'America/Sao_Paulo', 'yyyy'), 'Recibos dos moradores')) n += 1;
+  });
+  alertaSeguro_(n + ' recibo(s) no Drive da casa, em "Comprovantes Tocah do Coelho / ano / Recibos dos moradores".');
+}
+
 /** Guarda o PDF no Drive e devolve o link. */
-function arquivarPdf_(pdf, ano) {
+function arquivarPdf_(pdf, ano, sub) {
   // Os PDFs ficam só no Drive da casa: rodando em outra conta (ex.: a pessoal), não salva.
   var casa = emailCasa_(), conta = contaQueRoda_();
   if (casa && conta && conta !== casa) {
@@ -1427,7 +1446,9 @@ function arquivarPdf_(pdf, ano) {
     return '';
   }
   try {
-    var arq = pastaComprovantes_(ano).createFile(pdf);
+    var pasta = pastaComprovantes_(ano, sub);
+    if (pasta.getFilesByName(pdf.getName()).hasNext()) return pasta.getFilesByName(pdf.getName()).next().getUrl(); // não duplica
+    var arq = pasta.createFile(pdf);
     return arq.getUrl();
   } catch (e) {
     registrarLog('ERRO arquivo Drive', String(e));
