@@ -69,6 +69,23 @@ function parseFinanceSnapshot(rows) {
   const totalRowIdx = findRowIndex(rows, (r, i) => i > headerIdx && getCell(r, 1).toUpperCase() === 'TOTAL');
 
   const residents = [];
+  // Abas antigas têm outra ordem de colunas (sem SOFÁ/DRY WALL): lê pelo nome do cabeçalho.
+  if (headerIdx < 0) {
+    const hIdx = findRowIndex(rows, (r) => getCell(r, 2).toLowerCase() === 'aluguel' && (rows[0] !== r) && (r || []).some((c) => String(c || '').trim().toLowerCase() === 'total'));
+    const tIdx = findRowIndex(rows, (r, i) => i > hIdx && getCell(r, 1).toUpperCase() === 'TOTAL');
+    if (hIdx >= 0 && tIdx > hIdx) {
+      const h = (rows[hIdx] || []).map((c) => String(c || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+      const col = (...nomes) => h.findIndex((c) => nomes.includes(c));
+      const C = { aluguel: 2, agua: col('agua'), luz: col('luz'), net: col('net', 'internet'), iptu: col('iptu'), caixinha: col('caixinha'), subtotal: col('subtotal'), multas: col('multas', 'multa'), contaQuePaga: col('conta que paga'), dividas: col('dividas', 'divida'), total: col('total') };
+      const v = (r, i) => (i >= 0 ? getCell(r, i) : '');
+      for (let i = hIdx + 1; i < tIdx; i += 1) {
+        const r = rows[i] || [];
+        const nome = getCell(r, 1);
+        if (!nome) continue;
+        residents.push({ rowIndex: i + 1, nome, aluguel: v(r, C.aluguel), agua: v(r, C.agua), luz: v(r, C.luz), net: v(r, C.net), iptu: v(r, C.iptu), sofa: '', dryWall: '', caixinha: v(r, C.caixinha), subtotal: v(r, C.subtotal), multas: v(r, C.multas), contaQuePaga: v(r, C.contaQuePaga), dividas: v(r, C.dividas), total: v(r, C.total) });
+      }
+    }
+  }
   if (headerIdx >= 0 && totalRowIdx > headerIdx) {
     for (let i = headerIdx + 1; i < totalRowIdx; i += 1) {
       const r = rows[i] || [];

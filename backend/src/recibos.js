@@ -83,7 +83,9 @@ function createRecibos(deps) {
     const mesNome = ref ? `${fin.MONTHS_PT_FULL?.[ref.monthIdx] || ''} de ${ref.year}`.trim() : activeSheet;
     const porMorador = {};
     (parsed.residents || []).forEach((r) => {
-      const nome = morador(r.nome);
+      // Meses antigos (fonte informada) aceitam ex-moradores também (Samuel, Vitor, Luisa...).
+      const bruto = String(r.nome || '').trim().toUpperCase();
+      const nome = morador(r.nome) || (fonte && /^[A-ZÀ-Ú][A-ZÀ-Ú .'-]{1,40}$/.test(bruto) && bruto !== 'TOTAL' ? bruto : null);
       if (!nome) return;
       const itens = ITENS.map(([k, rotulo]) => [rotulo, numero(r[k])]).filter(([, v]) => Math.abs(v) >= 0.005);
       const n = (k) => numero(r[k]);
@@ -400,20 +402,38 @@ function createRecibos(deps) {
    */
   async function caixinhaPorMes() {
     const linhas = (await readRangeOrEmpty('Caixinha!A:D', { fresh: true })).slice(2);
-    let ano = null;
-    let mes = null;
-    let soma = 0;
-    return linhas.map((l) => {
+    const itens = linhas.map((l) => {
       const d = getCell(l, 0).match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
-      if (d) {
-        const m = Number(d[2]);
-        if (d[3]) ano = Number(d[3].length === 2 ? `20${d[3]}` : d[3]);
-        else if (ano != null && mes != null && m < mes - 6) ano += 1;
-        mes = m;
+      return { d: d ? Number(d[1]) : null, m: d ? Number(d[2]) : null, a: d && d[3] ? Number(d[3].length === 2 ? `20${d[3]}` : d[3]) : null, desc: getCell(l, 1), valor: numero(getCell(l, 2)) };
+    });
+    // Ano: a partir da primeira data com ano, para frente (vira em dez → jan) e para trás (volta em jan → dez).
+    const ancora = itens.findIndex((x) => x.a != null);
+    if (ancora >= 0) {
+      let ano = itens[ancora].a;
+      let mes = itens[ancora].m;
+      for (let i = ancora; i < itens.length; i += 1) {
+        const x = itens[i];
+        if (x.m == null) { x.a = ano; x.m = mes; continue; }
+        if (x.a != null) ano = x.a;
+        else if (x.m < mes - 6) ano += 1;
+        x.a = ano;
+        mes = x.m;
       }
-      const valor = numero(getCell(l, 2));
-      soma += valor;
-      return { chave: ano != null && mes != null ? ano * 12 + (mes - 1) : -1, data: d ? `${d[1].padStart(2, '0')}/${d[2].padStart(2, '0')}` : '', desc: getCell(l, 1), valor, acumulado: Number(soma.toFixed(2)) };
+      ano = itens[ancora].a;
+      mes = itens[ancora].m;
+      for (let i = ancora - 1; i >= 0; i -= 1) {
+        const x = itens[i];
+        if (x.m == null) { x.a = ano; x.m = mes; continue; }
+        if (x.a != null) ano = x.a;
+        else if (x.m > mes + 6) ano -= 1;
+        x.a = ano;
+        mes = x.m;
+      }
+    }
+    let soma = 0;
+    return itens.map((x) => {
+      soma += x.valor;
+      return { chave: x.a != null && x.m != null ? x.a * 12 + (x.m - 1) : -1, data: x.d ? `${String(x.d).padStart(2, '0')}/${String(x.m).padStart(2, '0')}` : '', desc: x.desc, valor: x.valor, acumulado: Number(soma.toFixed(2)) };
     });
   }
 
@@ -428,11 +448,8 @@ function createRecibos(deps) {
     const venc = Math.min(28, Math.max(1, Number(cfg.vencimentoImobiliaria) || 15));
     const imob = String(cfg.imobiliaria || 'Lanza Imóveis');
     const cxMov = await caixinhaPorMes();
-    const saldoAte = (chave) => {
-      let v = 0;
-      cxMov.forEach((x) => { if (x.chave <= chave) v = x.acumulado; });
-      return v;
-    };
+    // Saldo até o fim de um mês = soma de todos os lançamentos com data até esse mês (a aba nem sempre está em ordem).
+    const saldoAte = (chave) => Number(cxMov.reduce((t, x) => t + (x.chave <= chave ? x.valor : 0), 0).toFixed(2));
     const quadros = [];
     for (const h of hist) {
       try {
@@ -469,7 +486,10 @@ function createRecibos(deps) {
       const moradores = Object.entries(q.porMorador).map(([nome, m]) => ({ nome, total: m.total, partes: m.partes, itens: m.itens, situacao: 'SEM_REGISTRO' }));
       const dados = { casa: q.casa, moradores, mesNome: q.mesNome, competencia: mesAba, lancouCaixinha: false, automatico: false, retroativo: true, emitidoRetroativoEm: hoje, anteriorMes, movCaixinha: doMes.map((x) => [x.data || '—', x.desc, x.valor]), anexo: q.anexo, consumo };
       const data = `${h.year}-${String(h.monthIdx + 1).padStart(2, '0')}-${String(venc).padStart(2, '0')}`;
-      await appendRow(`${CSHEET}!A:Q`, [num, mesAba, imob, Number(aluguel.toFixed(2)), data, 'Pix', aporte, anterior, novo, JSON.stringify(dados), `Retroativo: gerado em ${hoje} a partir da planilha`, new Date().toISOString(), 'RETROATIVO', 'ARQUIVAR', '', 'ATIVO', '']);
+      // Antes da mudança (aluguel diferente do atual) o favorecido não era necessariamente a mesma imobiliária.
+      const aluguelAtual = (await quadroDoMes()).casa.itens.find((it) => /aluguel/i.test(it[0]))?.[1] || 0;
+      const favorecido = aluguelAtual && Math.abs(aluguel - aluguelAtual) > 1 ? String(cfg.imobiliariaAnterior || 'Imobiliária da casa anterior') : imob;
+      await appendRow(`${CSHEET}!A:Q`, [num, mesAba, favorecido, Number(aluguel.toFixed(2)), data, 'Pix', aporte, anterior, novo, JSON.stringify(dados), `Retroativo: gerado em ${hoje} a partir da planilha`, new Date().toISOString(), 'RETROATIVO', 'ARQUIVAR', '', 'ATIVO', '']);
       feitos.push(num);
     }
     return { ok: true, ano: alvo, gerados: feitos, pulados, message: feitos.length ? `${feitos.length} comprovante(s) retroativo(s) registrados: ${feitos.join(', ')}.` : 'Nenhum comprovante novo para gerar.' };

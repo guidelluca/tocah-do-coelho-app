@@ -127,7 +127,7 @@ function enviarReciboPorEmail_(r, para, teste) {
   };
   if (!teste && adminEmail && adminEmail !== para) opts.bcc = adminEmail;
   var ok = enviarEmail_(opts);
-  if (ok && !teste) arquivarPdf_(pdf.copyBlob(), Utilities.formatDate(r.pagoEm, 'America/Sao_Paulo', 'yyyy'), 'Recibos dos moradores');
+  if (ok && !teste) arquivarPdf_(pdf.copyBlob(), Utilities.formatDate(r.pagoEm, 'America/Sao_Paulo', 'yyyy'), pastaDoMes_(r.mes) + '/Recibos dos moradores');
   return ok;
 }
 
@@ -139,7 +139,7 @@ function linhaEmailRecibo_(rotulo, valor) {
 /** PDF A4 do recibo. */
 function pdfDoRecibo_(r) {
   var html = htmlDoRecibo_(r);
-  return Utilities.newBlob(html, 'text/html', 'recibo.html').getAs('application/pdf').setName('Recibo-Tocah-' + r.numero + '.pdf');
+  return Utilities.newBlob(html, 'text/html', 'recibo.html').getAs('application/pdf').setName('Recibo-Tocah-' + r.numero + '-' + r.morador + '.pdf');
 }
 
 function htmlDoRecibo_(r) {
@@ -486,7 +486,7 @@ function enviarComprovantesPendentes_() {
     if (est === 'ARQUIVAR') { // retroativo: só gera o PDF e guarda no Drive da casa, sem e-mail
       try {
         var cr = comprovanteDaLinha_(linha);
-        var lk = arquivarPdf_(Utilities.newBlob(htmlDoComprovante_(cr), 'text/html', 'c.html').getAs('application/pdf').setName('Comprovante-Tocah-' + cr.numero + '.pdf'), Utilities.formatDate(cr.pagoEm, 'America/Sao_Paulo', 'yyyy'));
+        var lk = arquivarPdf_(Utilities.newBlob(htmlDoComprovante_(cr), 'text/html', 'c.html').getAs('application/pdf').setName('Comprovante-Tocah-' + cr.numero + '.pdf'), Utilities.formatDate(cr.pagoEm, 'America/Sao_Paulo', 'yyyy'), pastaDoMes_(cr.mes));
         if (lk) aba.getRange(i + 2, compCol_('email') + 1, 1, 4).setValues([['ARQUIVADO', new Date(), linha[compCol_('status')] || 'ATIVO', lk]]);
       } catch (e) {
         registrarLog('ERRO comprovante retroativo', String(e));
@@ -503,7 +503,7 @@ function enviarComprovantesPendentes_() {
       if (enviarComprovantePorEmail_(c, admin || copia.shift(), false, copia.join(','))) {
         aba.getRange(i + 2, compCol_('email') + 1, 1, 2).setValues([['ENVIADO', new Date()]]);
         // Guarda o PDF no Drive (pasta compartilhada com os moradores) e anota o link.
-        var link = arquivarPdf_(Utilities.newBlob(htmlDoComprovante_(c), 'text/html', 'c.html').getAs('application/pdf').setName('Comprovante-Tocah-' + c.numero + '.pdf'), Utilities.formatDate(c.pagoEm, 'America/Sao_Paulo', 'yyyy'));
+        var link = arquivarPdf_(Utilities.newBlob(htmlDoComprovante_(c), 'text/html', 'c.html').getAs('application/pdf').setName('Comprovante-Tocah-' + c.numero + '.pdf'), Utilities.formatDate(c.pagoEm, 'America/Sao_Paulo', 'yyyy'), pastaDoMes_(c.mes));
         if (link) {
           if (aba.getRange(1, 17).getValue() !== 'arquivo') aba.getRange(1, 17).setValue('arquivo');
           aba.getRange(i + 2, 17).setValue(link);
@@ -1430,11 +1430,20 @@ function pastaComprovantes_(ano, sub) {
     });
     props.setProperty(chave, emails);
   }
-  if (sub) {
-    var it3 = pasta.getFoldersByName(sub);
-    pasta = it3.hasNext() ? it3.next() : pasta.createFolder(sub);
-  }
+  String(sub || '').split('/').filter(String).forEach(function (parte) {
+    var it3 = pasta.getFoldersByName(parte);
+    pasta = it3.hasNext() ? it3.next() : pasta.createFolder(parte);
+  });
   return pasta;
+}
+
+/** "DEZ_2026" → "12 - Dezembro" (pasta do mês dentro do ano). */
+function pastaDoMes_(mes) {
+  var NOMES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  var m = String(mes || '').trim().toUpperCase().match(/^(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)/);
+  if (!m) return '';
+  var i = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'].indexOf(m[1]);
+  return (i < 9 ? '0' : '') + (i + 1) + ' - ' + NOMES[i];
 }
 
 /** Gera (no servidor) os comprovantes retroativos dos meses já fechados do ano e guarda os PDFs no Drive da casa. */
@@ -1454,7 +1463,7 @@ function arquivarRecibosEnviados() {
   aba.getRange(2, 1, aba.getLastRow() - 1, 13).getValues().forEach(function (linha) {
     if (String(linha[reciboCol_('email')]).toUpperCase() !== 'ENVIADO' || String(linha[reciboCol_('status')]).toUpperCase() === 'CANCELADO') return;
     var r = reciboDaLinha_(linha);
-    if (arquivarPdf_(pdfDoRecibo_(r), Utilities.formatDate(r.pagoEm, 'America/Sao_Paulo', 'yyyy'), 'Recibos dos moradores')) n += 1;
+    if (arquivarPdf_(pdfDoRecibo_(r), Utilities.formatDate(r.pagoEm, 'America/Sao_Paulo', 'yyyy'), pastaDoMes_(r.mes) + '/Recibos dos moradores')) n += 1;
   });
   // Comprovantes da casa já enviados que ainda não têm o PDF no Drive.
   var abaC = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(COMPROVANTES_ABA);
@@ -1464,7 +1473,7 @@ function arquivarRecibosEnviados() {
       if (String(linha[compCol_('status')]).toUpperCase() === 'CANCELADO' || String(linha[16] || '')) return;
       if (!/^ENVIADO|^ARQUIVADO/i.test(String(linha[compCol_('email')]))) return;
       var c = comprovanteDaLinha_(linha);
-      var lk = arquivarPdf_(Utilities.newBlob(htmlDoComprovante_(c), 'text/html', 'c.html').getAs('application/pdf').setName('Comprovante-Tocah-' + c.numero + '.pdf'), Utilities.formatDate(c.pagoEm, 'America/Sao_Paulo', 'yyyy'));
+      var lk = arquivarPdf_(Utilities.newBlob(htmlDoComprovante_(c), 'text/html', 'c.html').getAs('application/pdf').setName('Comprovante-Tocah-' + c.numero + '.pdf'), Utilities.formatDate(c.pagoEm, 'America/Sao_Paulo', 'yyyy'), pastaDoMes_(c.mes));
       if (lk) { abaC.getRange(i + 2, 17).setValue(lk); nc += 1; }
     });
   }
