@@ -2170,7 +2170,11 @@ function verAutomacoes() {
   var linhas = AUTOMACOES_TOCAH_.map(function (a) {
     return (ativos[a.fn] ? '✅ ' : '⛔ ') + a.nome + ' (' + a.quando + ')';
   });
-  alertaSeguro_('Automações\n\n' + linhas.join('\n'));
+  var conta = contaQueRoda_(), casa = emailCasa_();
+  var aviso = casa && conta && conta !== casa
+    ? '\n\n⚠️ Você está logado em ' + conta + '. A lista acima são só as automações DESTA conta. Os e-mails para os moradores só saem da conta da casa (' + casa + '): entre nela e use "Ligar tudo"; nesta conta, use "Desligar tudo".'
+    : '\n\nConta: ' + (conta || '?') + (conta === casa ? ' (conta da casa ✅)' : '');
+  alertaSeguro_('Automações\n\n' + linhas.join('\n') + aviso);
 }
 
 function removerGatilhoAvaliacao() {
@@ -2361,7 +2365,30 @@ function atribuicoesComAjustes_(offset) {
 
 /* ---------- e-mail com controle de cota ---------- */
 
+/** E-mail oficial da casa: todo e-mail para os moradores sai só desta conta (aba Config, chave emailCasa). */
+function emailCasa_() {
+  return String(configValor_('emailCasa', 'casamarela443@gmail.com') || '').trim().toLowerCase();
+}
+
+function contaQueRoda_() {
+  try { return String(Session.getEffectiveUser().getEmail() || '').toLowerCase(); } catch (e) { return ''; }
+}
+
 function enviarEmail_(opts) {
+  // Remetente: só a conta da casa manda e-mail para os moradores. Rodando em outra conta (ex.: a pessoal),
+  // só deixa passar teste para você mesmo; o resto fica pendente e sai quando a conta da casa rodar.
+  var casa = emailCasa_();
+  var conta = contaQueRoda_();
+  if (casa && conta && conta !== casa) {
+    var todos = String([opts.to, opts.cc, opts.bcc].filter(Boolean).join(',')).split(',').map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean);
+    var soParaSi = todos.length && todos.every(function (x) { return x === conta; });
+    if (!soParaSi) {
+      registrarLog('E-mail bloqueado', 'Rodando na conta ' + conta + ', não na da casa (' + casa + '): "' + opts.subject + '" não saiu.');
+      salvarStatusApps_({ erro: 'automações rodando na conta ' + conta + '; ative-as logado em ' + casa });
+      return false;
+    }
+  }
+  if (casa) opts.replyTo = casa; // respostas vão para a casa, nunca para um e-mail pessoal
   var restantes = MailApp.getRemainingDailyQuota();
   var destinatarios = String([opts.to, opts.cc, opts.bcc].filter(Boolean).join(',')).split(',').filter(function (x) { return x.trim(); }).length || 1;
   if (restantes < destinatarios) {

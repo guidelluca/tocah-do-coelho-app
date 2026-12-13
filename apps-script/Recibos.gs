@@ -126,7 +126,6 @@ function enviarReciboPorEmail_(r, para, teste) {
     push: false, // a notificação no celular o servidor já mandou na hora da confirmação
   };
   if (!teste && adminEmail && adminEmail !== para) opts.bcc = adminEmail;
-  if (adminEmail) opts.replyTo = adminEmail;
   return enviarEmail_(opts);
 }
 
@@ -545,7 +544,6 @@ function enviarComprovantePorEmail_(c, para, teste, cc) {
     push: false, // o servidor já avisou todo mundo no celular
   };
   if (cc) opts.cc = cc;
-  if (adminEmail) opts.replyTo = adminEmail;
   return enviarEmail_(opts);
 }
 
@@ -1472,7 +1470,7 @@ function enviarExtratosAnuais_(ano, soParaMim) {
           '<p style="margin:0 0 6px;font-size:13.5px">Prezado(a) ' + escRecibo_(primeiroNome_(nome)) + ', segue anexo o extrato consolidado dos valores pagos à república em ' + ano + ', mês a mês, com o resumo das despesas da casa.</p>' +
           emailAssinatura_(),
       }, imagensE),
-      attachments: [pdf], inlineImages: imagensE, name: 'República Tocah do Coelho', replyTo: emailDe_('GUILHERME') || undefined, push: false,
+      attachments: [pdf], inlineImages: imagensE, name: 'República Tocah do Coelho', push: false,
     });
   });
   registrarLog('Extrato anual', ano + (soParaMim ? ' (teste)' : ' enviado para todos'));
