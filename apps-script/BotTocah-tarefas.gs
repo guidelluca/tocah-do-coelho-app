@@ -1918,6 +1918,12 @@ function manterServidorAcordado() {
   } catch (e) {
     registrarLog('ERRO Pix automático', String(e));
   }
+  // Recibos confirmados (no app ou pelo leitor de Pix da conta pessoal): e-mail de confirmação em até 5 min.
+  try {
+    enviarRecibosIndividuaisPendentes_();
+  } catch (e) {
+    registrarLog('ERRO recibos', String(e));
+  }
 }
 
 function ligarServidorSempreAcordado() {
