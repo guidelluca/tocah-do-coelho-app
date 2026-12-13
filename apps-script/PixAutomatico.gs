@@ -2,7 +2,9 @@
  * PIX AUTOMÁTICO — confirma o aluguel sozinho quando o Pix cai no banco.
  *
  * Como funciona:
- *  1. O banco (Nubank) manda um e-mail a cada Pix recebido. Esse e-mail precisa chegar nesta conta do Google
+ *  1. O banco (Nubank) manda um e-mail a cada Pix recebido ("Recebemos sua transferência via Pix": só valor e hora,
+ *     sem o nome de quem pagou — por isso a identificação é pelo valor exato do mês de cada morador).
+ *     Antes: Esse e-mail precisa chegar nesta conta do Google
  *     (a que roda o script). Se chega no seu Gmail pessoal, crie lá um filtro "from:nubank.com.br → encaminhar"
  *     para esta conta.
  *  2. A cada 5 minutos (junto com o "servidor acordado") o script lê os e-mails novos do banco, acha o valor e
@@ -35,7 +37,7 @@ function verificarPixRecebidos_(simular) {
       if (!simular && lidos[m.getId()]) return;
       var texto = (m.getSubject() + '\n' + (m.getPlainBody() || '')).replace(/ /g, ' ');
       // Só avisos de dinheiro ENTRANDO (não confunde com Pix enviado, fatura etc.).
-      if (!/voc[eê] recebeu|recebeu (um|uma|o) (pix|transfer)|transfer[eê]ncia recebida|pix recebido|recebimento de pix/i.test(texto)) { lidos[m.getId()] = 1; return; }
+      if (!/recebemos sua transfer|transfer[eê]ncia via pix j[aá] chegou|valor recebido|voc[eê] recebeu|recebeu (um|uma|o) (pix|transfer)|transfer[eê]ncia recebida|pix recebido|recebimento de pix/i.test(texto)) { lidos[m.getId()] = 1; return; }
       candidatos.push({ msg: m, texto: texto });
     });
   });
@@ -93,20 +95,38 @@ function analisarEmailPix_(texto, msg, moradores) {
   var verificado = emailDoBancoAutentico_(msg);
   var r = { valor: valor, verificado: verificado };
   if (valor == null) return Object.assign(r, { acao: 'avisar', motivo: 'Não achei o valor no e-mail do banco.' });
-  // Pix de quem não é morador (amigo, reembolso...) não é aluguel: ignora sem te incomodar.
-  if (!achados.length) return Object.assign(r, { acao: 'ignorar', motivo: 'Pix de ' + brlRecibo_(valor) + ' de alguém que não é morador.' });
+  var tol = Number(String(configValor_('pixTolerancia', '1')).replace(',', '.')) || 1;
+  var mo;
   if (achados.length > 1) return Object.assign(r, { acao: 'avisar', motivo: 'Mais de um morador citado no e-mail (' + achados.map(function (a) { return primeiroNome_(a.nome); }).join(', ') + ').' });
-  var mo = achados[0];
+  if (achados.length === 1) {
+    mo = achados[0];
+    r.como = 'nome';
+  } else {
+    // O e-mail do Nubank não traz o nome de quem pagou: identifica pelo VALOR do mês de cada um
+    // (os valores têm centavos diferentes). Só vale se bater certinho com um único morador que ainda não pagou.
+    var abertos = moradores.filter(function (x) { return norm(x.nome) !== titular && !x.pago && x.total > 0; });
+    var exatos = abertos.filter(function (x) { return Math.abs(valor - x.total) <= 0.05; });
+    if (exatos.length > 1) return Object.assign(r, { acao: 'avisar', motivo: 'Pix de ' + brlRecibo_(valor) + ': o valor bate com mais de um morador (' + exatos.map(function (a) { return primeiroNome_(a.nome); }).join(', ') + '). Confirme no app de quem é.' });
+    if (!exatos.length) {
+      // Bate com quem já pagou (Pix repetido) ou com o seu próprio valor: não é cobrança em aberto.
+      var jaPagos = moradores.filter(function (x) { return (x.pago || norm(x.nome) === titular) && Math.abs(valor - (x.total || 0)) <= 0.05; });
+      if (jaPagos.length) return Object.assign(r, { acao: 'ignorar', motivo: 'Pix de ' + brlRecibo_(valor) + ' igual ao valor de ' + primeiroNome_(jaPagos[0].nome) + ', que não está em aberto.' });
+      var perto = abertos.filter(function (x) { return Math.abs(valor - x.total) <= Math.max(tol, x.total * 0.15); });
+      if (perto.length) return Object.assign(r, { acao: 'avisar', motivo: 'Pix de ' + brlRecibo_(valor) + ' com valor diferente do mês. Pode ser de ' + perto.map(function (a) { return primeiroNome_(a.nome) + ' (' + brlRecibo_(a.total) + ')'; }).join(' ou ') + '.' });
+      return Object.assign(r, { acao: 'ignorar', motivo: 'Pix de ' + brlRecibo_(valor) + ' que não bate com o valor de nenhum morador em aberto.' });
+    }
+    mo = exatos[0];
+    r.como = 'valor';
+  }
   r.morador = mo.nome;
   r.devido = mo.total;
   if (mo.pago) return Object.assign(r, { acao: 'ignorar', motivo: primeiroNome_(mo.nome) + ' já tem recibo neste mês (nº ' + mo.recibo + ').' });
-  if (!verificado) return Object.assign(r, { acao: 'avisar', motivo: 'O e-mail de ' + brlRecibo_(valor) + ' de ' + primeiroNome_(mo.nome) + ' não tem a assinatura digital do banco. Confirme no app se o Pix caiu mesmo.' });
-  var tol = Number(String(configValor_('pixTolerancia', '1')).replace(',', '.')) || 1;
+  if (!verificado) return Object.assign(r, { acao: 'avisar', motivo: 'O e-mail de ' + brlRecibo_(valor) + ' (' + primeiroNome_(mo.nome) + '?) não tem a assinatura digital do banco. Confirme no app se o Pix caiu mesmo.' });
   if (!(mo.total > 0)) return Object.assign(r, { acao: 'avisar', motivo: primeiroNome_(mo.nome) + ' pagou ' + brlRecibo_(valor) + ', mas não tem valor a pagar no mês.' });
   // Pix pequeno de morador costuma ser acerto entre vocês, não o aluguel.
   if (valor < mo.total * 0.5) return Object.assign(r, { acao: 'ignorar', motivo: primeiroNome_(mo.nome) + ' mandou ' + brlRecibo_(valor) + ' (provavelmente um acerto, não o aluguel).' });
   if (Math.abs(valor - mo.total) > tol) return Object.assign(r, { acao: 'avisar', motivo: primeiroNome_(mo.nome) + ' pagou ' + brlRecibo_(valor) + ', mas o valor do mês é ' + brlRecibo_(mo.total) + '.' });
-  return Object.assign(r, { acao: 'confirmar', motivo: primeiroNome_(mo.nome) + ' pagou ' + brlRecibo_(valor) + ' (valor do mês: ' + brlRecibo_(mo.total) + ').' });
+  return Object.assign(r, { acao: 'confirmar', motivo: primeiroNome_(mo.nome) + ' pagou ' + brlRecibo_(valor) + (r.como === 'valor' ? ' (identificado pelo valor exato do mês)' : '') + '.' });
 }
 
 /** Só confia no e-mail com assinatura DKIM válida do banco (evita que alguém mande um e-mail falso). */
