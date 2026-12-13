@@ -1420,6 +1420,12 @@ function pastaComprovantes_(ano) {
 
 /** Guarda o PDF no Drive e devolve o link. */
 function arquivarPdf_(pdf, ano) {
+  // Os PDFs ficam só no Drive da casa: rodando em outra conta (ex.: a pessoal), não salva.
+  var casa = emailCasa_(), conta = contaQueRoda_();
+  if (casa && conta && conta !== casa) {
+    registrarLog('Arquivo não salvo', 'Rodando na conta ' + conta + ': PDF só é salvo no Drive da casa (' + casa + ').');
+    return '';
+  }
   try {
     var arq = pastaComprovantes_(ano).createFile(pdf);
     return arq.getUrl();
