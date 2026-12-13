@@ -120,7 +120,10 @@ function abrirMenuBotTarefas() {
 
   var recibosMenu = ui.createMenu('🧾 Comprovantes do aluguel')
       .addItem('Enviar comprovantes pendentes agora', 'enviarRecibosAgora')
-      .addItem('Salvar no Drive da casa os recibos já enviados', 'arquivarRecibosEnviados')
+      .addItem('Salvar no Drive da casa os documentos já enviados', 'arquivarRecibosEnviados')
+      .addItem('Gerar comprovantes retroativos do ano (só Drive)', 'gerarComprovantesRetroativos')
+      .addItem('Organizar o Drive da casa (prévia)', 'organizarDriveCasaPrevia')
+      .addItem('Organizar o Drive da casa (executar)', 'organizarDriveCasa')
       .addItem('Prévia do comprovante deste mês (só para mim)', 'enviarPreviaComprovanteAgora')
       .addItem('Teste: comprovante da casa só para mim', 'testeComprovanteExemplo')
       .addItem('Teste: extrato anual (só para mim)', 'testeExtratoAnual')

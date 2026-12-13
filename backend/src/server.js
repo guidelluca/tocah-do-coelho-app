@@ -1279,6 +1279,14 @@ const getActions = {
     return r;
   },
 
+  /** Apps Script (segredo): comprovantes retroativos dos meses fechados do ano (arquivados no Drive, sem e-mail). */
+  async gerarRetroativosScript(query) {
+    await exigirSegredoScript(query.segredo);
+    const r = await recibos.gerarRetroativos({ ano: query.ano });
+    bump('finance');
+    return r;
+  },
+
   /** Apps Script (segredo): prévia do comprovante para o admin conferir no dia 14. */
   async getPreviaComprovante(query) {
     await exigirSegredoScript(query.segredo);

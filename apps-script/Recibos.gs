@@ -481,7 +481,19 @@ function enviarComprovantesPendentes_() {
   var dados = aba.getRange(2, 1, aba.getLastRow() - 1, COMP_COLS.length).getValues();
   var enviados = 0;
   dados.forEach(function (linha, i) {
-    if (String(linha[compCol_('email')]).toUpperCase() !== 'PENDENTE' || String(linha[compCol_('status')]).toUpperCase() === 'CANCELADO') return;
+    var est = String(linha[compCol_('email')]).toUpperCase();
+    if (String(linha[compCol_('status')]).toUpperCase() === 'CANCELADO') return;
+    if (est === 'ARQUIVAR') { // retroativo: só gera o PDF e guarda no Drive da casa, sem e-mail
+      try {
+        var cr = comprovanteDaLinha_(linha);
+        var lk = arquivarPdf_(Utilities.newBlob(htmlDoComprovante_(cr), 'text/html', 'c.html').getAs('application/pdf').setName('Comprovante-Tocah-' + cr.numero + '.pdf'), Utilities.formatDate(cr.pagoEm, 'America/Sao_Paulo', 'yyyy'));
+        if (lk) aba.getRange(i + 2, compCol_('email') + 1, 1, 4).setValues([['ARQUIVADO', new Date(), linha[compCol_('status')] || 'ATIVO', lk]]);
+      } catch (e) {
+        registrarLog('ERRO comprovante retroativo', String(e));
+      }
+      return;
+    }
+    if (est !== 'PENDENTE') return;
     var c = comprovanteDaLinha_(linha);
     try {
       // Um único e-mail: para o responsável financeiro, com todos os moradores em cópia.
@@ -620,7 +632,7 @@ function corpoEmailComprovante_(c, imgs) {
   var codigoTxt = codigo.replace(/(.{5})/, '$1-');
   var linkVerif = urlVerificacao_(c.numero, codigo);
   var emitido = c.emitidoEm instanceof Date ? c.emitidoEm : new Date();
-  var sit = { CONFIRMADO: ['LIQUIDADO', T.ok], INFORMADO: ['INFORMADO', T.alerta], PENDENTE: ['EM ABERTO', T.erro] };
+  var sit = { CONFIRMADO: ['LIQUIDADO', T.ok], INFORMADO: ['INFORMADO', T.alerta], PENDENTE: ['EM ABERTO', T.erro], SEM_REGISTRO: ['—', T.sub] };
   var mor = d.moradores || [];
   var totalMor = mor.reduce(function (t, m) { return t + (Number(m.total) || 0); }, 0);
   var tabMor = mor.length ? '<table role="presentation" style="width:100%;border-collapse:collapse">' +
@@ -966,7 +978,7 @@ function htmlDoComprovante_(c) {
       (ant ? td(antes == null ? '—' : semRS(antes), 'right', 'color:' + C.cinza) : '') + td(semRS(it[1]), 'right') +
       (ant ? td(variacao(Number(it[1]), antes), 'right') : '') + td(pct, 'right') + '</tr>';
   }).join('');
-  var sit = { CONFIRMADO: ['PAGO', C.ok], INFORMADO: ['INFORMADO', '#a15c00'], PENDENTE: ['PENDENTE', '#b3261e'] };
+  var sit = { CONFIRMADO: ['PAGO', C.ok], INFORMADO: ['INFORMADO', '#a15c00'], PENDENTE: ['PENDENTE', '#b3261e'], SEM_REGISTRO: ['—', '#5c5566'] };
   var soma = { aluguel: 0, contas: 0, caixinha: 0, outros: 0, ajustes: 0, total: 0 };
   var individuais = moradores.map(function (m) {
     var p = m.partes || {};
@@ -1015,6 +1027,7 @@ function htmlDoComprovante_(c) {
 
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:8mm 10mm}' +
     'body{font-family:"Times New Roman",Times,serif;color:' + C.tinta + ';font-size:8.4pt;margin:0}td{font-size:8.4pt}</style></head><body>' +
+    (c.dados && c.dados.retroativo ? '<div style="border:1.2px solid #8a5a00;background:#fff7e6;color:#5a3b00;padding:5px 8px;margin:0 0 6px;font-family:Arial,sans-serif;font-size:7.6pt"><b>2ª VIA RETROATIVA</b> · Documento gerado em ' + escRecibo_(c.dados.emitidoRetroativoEm || '') + ' a partir da planilha da casa, para organização do arquivo. A data de pagamento indicada é o vencimento do mês (dia ' + venc + '); o comprovante bancário original prevalece. Situação individual dos moradores não registrada na época.</div>' : '') +
 
     // CABEÇALHO
     tab('<tr>' +
@@ -1144,7 +1157,7 @@ function descritivoIndividualHtml_(c, C, semRS, folhas) {
   var moradores = c.dados.moradores || [];
   var n = moradores.length || 1;
   var totalCol = (a.coletivos || []).reduce(function (s2, g) { return s2 + Number(g[1]); }, 0);
-  var sit = { CONFIRMADO: ['PAGO', C.ok], INFORMADO: ['INFORMADO', '#a15c00'], PENDENTE: ['PENDENTE', '#b3261e'] };
+  var sit = { CONFIRMADO: ['PAGO', C.ok], INFORMADO: ['INFORMADO', '#a15c00'], PENDENTE: ['PENDENTE', '#b3261e'], SEM_REGISTRO: ['—', '#5c5566'] };
   var contaCasa = function (nome) {
     var it = (casa.itens || []).filter(function (x) { return String(x[0]).toLowerCase() === String(nome).toLowerCase(); })[0];
     return it ? Number(it[1]) : 0;
@@ -1424,6 +1437,15 @@ function pastaComprovantes_(ano, sub) {
   return pasta;
 }
 
+/** Gera (no servidor) os comprovantes retroativos dos meses já fechados do ano e guarda os PDFs no Drive da casa. */
+function gerarComprovantesRetroativos() {
+  var ano = Number(Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy'));
+  var r = chamarServidor_('gerarRetroativosScript', { ano: ano });
+  enviarComprovantesPendentes_(); // arquiva os novos (status ARQUIVAR) na hora
+  registrarLog('Comprovantes retroativos', r.message + (r.pulados && r.pulados.length ? ' Pulados: ' + r.pulados.join('; ') : ''));
+  alertaSeguro_(r.message + (r.pulados && r.pulados.length ? '\n\nPulados:\n' + r.pulados.join('\n') : '') + '\n\nOs PDFs estão no Drive da casa em "Comprovantes Tocah do Coelho / ' + ano + '".');
+}
+
 /** Salva no Drive da casa os PDFs dos recibos já enviados (não duplica os que já estão lá). */
 function arquivarRecibosEnviados() {
   var aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(RECIBOS_ABA);
@@ -1434,7 +1456,19 @@ function arquivarRecibosEnviados() {
     var r = reciboDaLinha_(linha);
     if (arquivarPdf_(pdfDoRecibo_(r), Utilities.formatDate(r.pagoEm, 'America/Sao_Paulo', 'yyyy'), 'Recibos dos moradores')) n += 1;
   });
-  alertaSeguro_(n + ' recibo(s) no Drive da casa, em "Comprovantes Tocah do Coelho / ano / Recibos dos moradores".');
+  // Comprovantes da casa já enviados que ainda não têm o PDF no Drive.
+  var abaC = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(COMPROVANTES_ABA);
+  var nc = 0;
+  if (abaC && abaC.getLastRow() >= 2) {
+    abaC.getRange(2, 1, abaC.getLastRow() - 1, COMP_COLS.length).getValues().forEach(function (linha, i) {
+      if (String(linha[compCol_('status')]).toUpperCase() === 'CANCELADO' || String(linha[16] || '')) return;
+      if (!/^ENVIADO|^ARQUIVADO/i.test(String(linha[compCol_('email')]))) return;
+      var c = comprovanteDaLinha_(linha);
+      var lk = arquivarPdf_(Utilities.newBlob(htmlDoComprovante_(c), 'text/html', 'c.html').getAs('application/pdf').setName('Comprovante-Tocah-' + c.numero + '.pdf'), Utilities.formatDate(c.pagoEm, 'America/Sao_Paulo', 'yyyy'));
+      if (lk) { abaC.getRange(i + 2, 17).setValue(lk); nc += 1; }
+    });
+  }
+  alertaSeguro_(n + ' recibo(s) e ' + nc + ' comprovante(s) da casa salvos no Drive da casa, em "Comprovantes Tocah do Coelho / ano".');
 }
 
 /** Guarda o PDF no Drive e devolve o link. */

@@ -394,6 +394,87 @@ function createRecibos(deps) {
     };
   }
 
+  /**
+   * Caixinha mês a mês, reconstruída da aba Caixinha (datas dd/mm; o ano vem da primeira data com ano e
+   * vira quando dezembro → janeiro). Linhas sem data herdam o mês da linha anterior.
+   */
+  async function caixinhaPorMes() {
+    const linhas = (await readRangeOrEmpty('Caixinha!A:D', { fresh: true })).slice(2);
+    let ano = null;
+    let mes = null;
+    let soma = 0;
+    return linhas.map((l) => {
+      const d = getCell(l, 0).match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+      if (d) {
+        const m = Number(d[2]);
+        if (d[3]) ano = Number(d[3].length === 2 ? `20${d[3]}` : d[3]);
+        else if (ano != null && mes != null && m < mes - 6) ano += 1;
+        mes = m;
+      }
+      const valor = numero(getCell(l, 2));
+      soma += valor;
+      return { chave: ano != null && mes != null ? ano * 12 + (mes - 1) : -1, data: d ? `${d[1].padStart(2, '0')}/${d[2].padStart(2, '0')}` : '', desc: getCell(l, 1), valor, acumulado: Number(soma.toFixed(2)) };
+    });
+  }
+
+  /** Comprovantes retroativos dos meses já fechados do ano (só registra e arquiva no Drive; não envia e-mail). */
+  async function gerarRetroativos({ ano } = {}) {
+    const { activeSheet } = await readActiveFinanceSheetRows();
+    const refAtivo = fin.parseMonthSheetTitle?.(activeSheet);
+    const alvo = Number(ano) || refAtivo?.year;
+    const hist = readFinanceHistory ? await readFinanceHistory(activeSheet, 11) : [];
+    const lista = await lerComprovantes();
+    const cfg = (readConfig ? await readConfig() : {}) || {};
+    const venc = Math.min(28, Math.max(1, Number(cfg.vencimentoImobiliaria) || 15));
+    const imob = String(cfg.imobiliaria || 'Lanza Imóveis');
+    const cxMov = await caixinhaPorMes();
+    const saldoAte = (chave) => {
+      let v = 0;
+      cxMov.forEach((x) => { if (x.chave <= chave) v = x.acumulado; });
+      return v;
+    };
+    const quadros = [];
+    for (const h of hist) {
+      try {
+        quadros.push({ h, q: await quadroDoMes({ activeSheet: h.sheet, rows: h.rows }) });
+      } catch (e) {
+        log.warn?.('[retroativo] quadro', h.sheet, e?.message);
+      }
+    }
+    const hoje = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    const feitos = [];
+    const pulados = [];
+    for (let i = 0; i < quadros.length; i += 1) {
+      const { h, q } = quadros[i];
+      if (h.year !== alvo) continue;
+      const mesAba = `${['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'][h.monthIdx]}_${h.year}`;
+      const num = `${h.year}-${String(h.monthIdx + 1).padStart(2, '0')}`;
+      if (lista.some((c) => (c.mes === mesAba || c.mes === h.sheet.trim() || c.numero === num) && c.status !== 'CANCELADO')) { pulados.push(`${mesAba}: já existe`); continue; }
+      const aluguel = (q.casa.itens.find((it) => /aluguel/i.test(it[0])) || [])[1] || 0;
+      if (!(aluguel > 0)) { pulados.push(`${mesAba}: sem aluguel na aba`); continue; }
+      const chave = h.year * 12 + h.monthIdx;
+      const doMes = cxMov.filter((x) => x.chave === chave);
+      const anterior = saldoAte(chave - 1);
+      const novo = saldoAte(chave);
+      const aporte = Number(doMes.filter((x) => x.valor > 0).reduce((t, x) => t + x.valor, 0).toFixed(2));
+      const prev = i > 0 ? quadros[i - 1] : null;
+      const anteriorMes = prev ? { mes: prev.h.sheet.trim(), mesNome: prev.q.mesNome, itens: prev.q.casa.itens, totalFixo: prev.q.casa.totalFixo, totalMoradores: prev.q.casa.totalMoradores, coletivos: prev.q.casa.coletivos } : null;
+      let consumo = null;
+      try {
+        consumo = analisarConsumo({ itens: q.casa.itens, itensAnt: anteriorMes?.itens, moradores: q.casa.moradores, cfg });
+        const meses = quadros.slice(Math.max(0, i - 11), i + 1).map((x, k, arr) => ({ year: x.h.year, monthIdx: x.h.monthIdx, itens: x.q.casa.itens, moradores: x.q.casa.moradores, totalFixo: x.q.casa.totalFixo, atual: k === arr.length - 1 }));
+        consumo.historico = serieHistorica(meses, cfg);
+        anotarHistorico(consumo, consumo.historico, cfg);
+      } catch {}
+      const moradores = Object.entries(q.porMorador).map(([nome, m]) => ({ nome, total: m.total, partes: m.partes, itens: m.itens, situacao: 'SEM_REGISTRO' }));
+      const dados = { casa: q.casa, moradores, mesNome: q.mesNome, competencia: mesAba, lancouCaixinha: false, automatico: false, retroativo: true, emitidoRetroativoEm: hoje, anteriorMes, movCaixinha: doMes.map((x) => [x.data || '—', x.desc, x.valor]), anexo: q.anexo, consumo };
+      const data = `${h.year}-${String(h.monthIdx + 1).padStart(2, '0')}-${String(venc).padStart(2, '0')}`;
+      await appendRow(`${CSHEET}!A:Q`, [num, mesAba, imob, Number(aluguel.toFixed(2)), data, 'Pix', aporte, anterior, novo, JSON.stringify(dados), `Retroativo: gerado em ${hoje} a partir da planilha`, new Date().toISOString(), 'RETROATIVO', 'ARQUIVAR', '', 'ATIVO', '']);
+      feitos.push(num);
+    }
+    return { ok: true, ano: alvo, gerados: feitos, pulados, message: feitos.length ? `${feitos.length} comprovante(s) retroativo(s) registrados: ${feitos.join(', ')}.` : 'Nenhum comprovante novo para gerar.' };
+  }
+
   async function cancelarComprovante({ numero: num }) {
     const lista = await lerComprovantes();
     const c = lista.find((x) => x.numero === String(num) && x.status !== 'CANCELADO');
@@ -502,7 +583,7 @@ function createRecibos(deps) {
     };
   }
 
-  return { painel, cobrancas, confirmarPix, meus, emitir, cancelar, reenviar, comprovanteDoMes, automatico, previa, verificar, listar, quadroDoMes, emitirComprovante, cancelarComprovante, reenviarComprovante, FORMAS, SHEET, HEADER };
+  return { gerarRetroativos, caixinhaPorMes, painel, cobrancas, confirmarPix, meus, emitir, cancelar, reenviar, comprovanteDoMes, automatico, previa, verificar, listar, quadroDoMes, emitirComprovante, cancelarComprovante, reenviarComprovante, FORMAS, SHEET, HEADER };
 }
 
 module.exports = { createRecibos, codigoVerificacao, RECIBOS_HEADER: HEADER };
