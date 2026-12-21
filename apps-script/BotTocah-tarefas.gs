@@ -9,6 +9,8 @@
  * sozinho toda vez que a planilha abrir (gatilho "Ao abrir").
  */
 
+/** Faixa roxa escura do topo dos e-mails, como imagem: o Gmail no modo noturno não altera imagens. */
+const FAIXA_EMAIL_URL = 'https://guidelluca.github.io/tocah-do-coelho-app/email/faixa-tocah.png';
 const LOGO_URL = 'https://lh3.googleusercontent.com/d/1K-KUlO4ZNy5TFz1YIsVh__uxICixnkBS';
 
 /** Roda uma vez pelo editor: liga o gatilho "Ao abrir" que cria o menu Bot Tarefas. */
@@ -1173,6 +1175,12 @@ function htmlEmailDocClose() {
 }
 
 /** Cabeçalho: faixa escura com o nome da casa e o título do e-mail. */
+/** Faixa escura com logo e nome da casa (imagem; se o e-mail bloquear imagens, fica o fundo roxo). */
+function htmlEmailFaixaTopo_() {
+  return '<tr><td style="background-color:#241336;padding:0;line-height:0;font-size:0;">' +
+      '<img src="' + FAIXA_EMAIL_URL + '" width="600" alt="República Tocah do Coelho" style="display:block;width:100%;max-width:600px;height:auto;border:0;color:#ffffff;font-size:12px;"></td></tr>\n';
+}
+
 function htmlEmailHeroRoxo(tituloPrincipal, linhaSecundaria, tituloSemCaixaAlta, overline) {
   var ff = htmlEmailFontStack();
   if (/Tocah do Coelho/i.test(String(tituloPrincipal)) && linhaSecundaria) {
@@ -1181,14 +1189,8 @@ function htmlEmailHeroRoxo(tituloPrincipal, linhaSecundaria, tituloSemCaixaAlta,
     linhaSecundaria = '';
   }
   var C = TOCAH_COR;
-  var logo = htmlLogoTarefas();
   return (
-      '<tr><td style="background-color:#FFFFFF;padding:18px 32px;border-top:4px solid ' + C.primary + ';border-bottom:1px solid ' + C.border + ';">' +
-      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>' +
-      (logo ? '<td width="40" style="width:40px;vertical-align:middle;">' + logo + '</td>' : '') +
-      '<td style="vertical-align:middle;font-family:' + ff + ';font-size:12px;font-weight:bold;letter-spacing:.12em;text-transform:uppercase;color:' + C.text + ';">República Tocah do Coelho</td>' +
-      '<td style="vertical-align:middle;text-align:right;font-family:' + ff + ';font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:' + C.textMuted + ';">Tarefas da casa</td>' +
-      '</tr></table></td></tr>\n' +
+      htmlEmailFaixaTopo_() +
       '<tr><td style="background-color:#FFFFFF;padding:24px 32px 26px;border-bottom:1px solid ' + C.border + ';font-family:' + ff + ';">' +
       '<div style="font-size:11px;font-weight:bold;letter-spacing:.12em;text-transform:uppercase;color:' + C.primary + ';">' + (overline || 'Tarefas da casa') + '</div>' +
       '<div style="margin-top:8px;font-size:24px;line-height:1.25;color:' + C.text + ';">' + tituloPrincipal + '</div>' +
@@ -2469,7 +2471,7 @@ function emailModoEscuro_(html) {
     '.body,[style*="background-color:#EFEEF2"],[style*="background-color:#efeef2"],[style*="background-color:#efefef"],[style*="background-color:#f2f1f4"],[style*="background-color:#F6F4FA"]{background-color:#121016!important;}' +
     '[style*="background-color:#FFFFFF"],[style*="background-color:#ffffff"]{background-color:#1c1a22!important;}' +
     '[style*="background-color:#F7F6F9"],[style*="background-color:#faf9fb"],[style*="background-color:#fafafa"],[style*="background-color:#f6f6f6"],[style*="background-color:#F5F0F9"],[style*="background-color:#f5f0f9"],' +
-    '[style*="background-color:#FAF6EE"],[style*="background-color:#FBF1F2"],[style*="background-color:#F0F6F2"],[style*="background-color:#fbf6ea"]{background-color:#27232e!important;}' +
+    '[style*="background-color:#ece9f0"],[style*="background-color:#FAF6EE"],[style*="background-color:#FBF1F2"],[style*="background-color:#F0F6F2"],[style*="background-color:#fbf6ea"]{background-color:#27232e!important;}' +
     '[style*="color:#1F1D24"],[style*="color:#1f1d24"],[style*="color:#1a1a1a"],[style*="color:#1f1f1f"],[style*="color:#1C1A26"]{color:#f1eff5!important;}' +
     '[style*="color:#6E6A78"],[style*="color:#6e6a78"],[style*="color:#666666"],[style*="color:#777777"],[style*="color:#9A96A3"],[style*="color:#9a96a3"],[style*="color:#a19dab"],[style*="color:#6b6b6b"]{color:#b9b4c4!important;}' +
     '[style*=";color:#6A1B9A"],[style*=";color:#6a1b9a"],[style*=";color:#4B1A6E"],[style*="color:#3b2a7a"]{color:#cfaef2!important;}' +
@@ -4332,21 +4334,11 @@ function enviarEmailEscalaAtualizada_(r) {
     }).join('') + '</table></td></tr></table>';
 
   var imgs = {};
-  var logo = '';
-  try {
-    if (typeof RECIBO_LOGO_B64 !== 'undefined' && RECIBO_LOGO_B64) {
-      imgs.logoTocah = Utilities.newBlob(Utilities.base64Decode(RECIBO_LOGO_B64), 'image/jpeg', 'logo.jpg');
-      logo = '<td width="40" style="width:40px;vertical-align:middle;"><img src="cid:logoTocah" width="28" height="28" alt="" style="display:block;border-radius:50%;"></td>';
-    }
-  } catch (e) {}
-
   var html = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>' +
     '<body style="margin:0;padding:0;background-color:' + K.fundo + ';">' +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:' + K.fundo + ';"><tr><td align="center" style="padding:28px 12px;">' +
     '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background-color:#ffffff;font-family:' + ff + ';">' +
-    '<tr><td style="background-color:' + K.escuro + ';padding:18px 32px;border-top:4px solid ' + K.acento + ';border-bottom:1px solid ' + K.fio + ';"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' + logo +
-    '<td style="vertical-align:middle;font-size:12px;font-weight:bold;letter-spacing:.12em;text-transform:uppercase;color:' + K.tinta + ';">República Tocah do Coelho</td>' +
-    '<td style="vertical-align:middle;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:' + K.escuroSub + ';text-align:right;">Escala de tarefas</td></tr></table></td></tr>' +
+    htmlEmailFaixaTopo_() +
     hero +
     '<tr><td style="padding:26px 32px 34px;">' +
     '<p style="margin:0;font-size:14px;line-height:1.65;color:' + K.sub + ';">' + abertura + '</p>' + outrosTxt +
