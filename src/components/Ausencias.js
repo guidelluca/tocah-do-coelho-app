@@ -176,7 +176,7 @@ export function AusenciaSheet({ visible, onClose, editar = null }) {
           </View>
         )}
         <AppText variant="caption" color="textSubtle" style={{ marginBottom: spacing.md }}>
-          Semanas com 4 dias ou mais fora ganham suplente nas tarefas essenciais e de higiene; as que podem esperar ficam pausadas. Em até 5 minutos todos recebem a escala nova por e-mail.
+          Quem passa 3 dias ou mais da semana em casa faz a própria tarefa. Com 5 dias ou mais fora, as tarefas essenciais e de higiene vão para um suplente e as que podem esperar ficam pausadas. Em até 5 minutos todos recebem a escala nova por e-mail.
         </AppText>
       </View>
     </BottomSheet>

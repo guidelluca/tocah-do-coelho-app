@@ -578,10 +578,10 @@ function emailInstitucional_(o, imgs) {
   }
   return '<div style="background:' + T.fundo + ';padding:24px 8px;font-family:Arial,Helvetica,sans-serif;color:' + T.tinta + ';font-size:14px;line-height:1.5">' +
     '<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #d6d6d6">' +
-    '<div style="background:' + T.faixa + ';padding:14px 24px"><table role="presentation" style="width:100%;border-collapse:collapse"><tr>' +
+    '<div style="background:#ffffff;padding:14px 24px;border-top:4px solid #6A1B9A;border-bottom:1px solid ' + T.fio + '"><table role="presentation" style="width:100%;border-collapse:collapse"><tr>' +
     (logo ? '<td style="width:38px;vertical-align:middle"><img src="' + logo + '" width="28" height="28" alt="" style="display:block;border-radius:50%"></td>' : '') +
-    '<td style="vertical-align:middle;color:#ffffff;font-size:12px;letter-spacing:2px;font-weight:bold">REPÚBLICA TOCAH DO COELHO</td>' +
-    '<td style="vertical-align:middle;text-align:right;color:#cbbfd8;font-size:11px;letter-spacing:1.4px">' + escRecibo_(String(o.tipo || '').toUpperCase()) + '</td></tr></table></div>' +
+    '<td style="vertical-align:middle;color:' + T.tinta + ';font-size:12px;letter-spacing:2px;font-weight:bold">REPÚBLICA TOCAH DO COELHO</td>' +
+    '<td style="vertical-align:middle;text-align:right;color:' + T.sub + ';font-size:11px;letter-spacing:1.4px">' + escRecibo_(String(o.tipo || '').toUpperCase()) + '</td></tr></table></div>' +
     '<div style="padding:26px 28px 8px">' + o.conteudo + '</div>' +
     '<div style="background:#f6f6f6;border-top:1px solid ' + T.fio + ';padding:14px 28px;font-size:11px;line-height:1.55;color:#777777">' +
     'Mensagem automática do controle financeiro da República Tocah do Coelho (Campinas/SP). Documento de controle interno, sem valor fiscal.' +
