@@ -4006,7 +4006,32 @@ function enviarEmailEscalaAtualizada_(r) {
 
   // Calendário: semanas afetadas, dias fora em destaque
   var cal = '';
-  if (!cancelada) {
+  if (!cancelada && outros.length) {
+    // Mais de uma pessoa fora: linha do tempo com uma linha por pessoa
+    var pessoas = [aus].concat(outros.sort(function (x, y) { return x.saida < y.saida ? -1 : 1; }));
+    var de = pessoas.reduce(function (m, a) { return a.saida < m ? a.saida : m; }, aus.saida);
+    var ate = pessoas.reduce(function (m, a) { return a.volta > m ? a.volta : m; }, aus.volta);
+    var nDias = Math.min(28, Math.round((msDia_(ate) - msDia_(de)) / 86400000) + 1);
+    var dias = [];
+    for (var k = 0; k < nDias; k++) dias.push(somaDias_(de, k));
+    var cab = '<tr><td></td>' + dias.map(function (dd) {
+      var dom = dow(dd) === 0;
+      return '<td align="center" style="padding:0 1px 4px;font-size:9px;color:' + K.escuroSub + ';' + (dom ? 'font-weight:bold;' : '') + '">' + Number(dd.slice(8, 10)) + '</td>';
+    }).join('') + '</tr>';
+    var lin = pessoas.map(function (pa) {
+      var principal = pa.id === aus.id;
+      return '<tr><td style="padding:3px 10px 3px 0;white-space:nowrap;font-size:12px;' + (principal ? 'font-weight:bold;color:#ffffff;' : 'color:' + K.escuroSub + ';') + '">' + nomeCurto_(pa.morador) + '</td>' +
+        dias.map(function (dd) {
+          var f = dd >= pa.saida && dd < pa.volta;
+          var cor = f ? (principal ? K.acentoMedio : '#6d4f8c') : K.escuroFio;
+          return '<td style="padding:3px 1px;"><div style="height:16px;border-radius:2px;background-color:' + cor + ';"></div></td>';
+        }).join('') + '</tr>';
+    }).join('');
+    cal = '<div style="margin-top:22px;font-size:10px;font-weight:bold;letter-spacing:.1em;text-transform:uppercase;color:' + K.escuroSub + ';">' + pessoas.length + ' pessoas fora no período</div>' +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px;border-collapse:separate;table-layout:fixed;">' +
+      '<colgroup><col width="72">' + dias.map(function () { return '<col>'; }).join('') + '</colgroup>' + cab + lin + '</table>' +
+      '<div style="margin-top:8px;font-size:11px;color:' + K.escuroSub + ';">' + dataBr_(de) + ' a ' + dataBr_(somaDias_(de, nDias - 1)) + ' · cada barra é um dia fora de casa</div>';
+  } else if (!cancelada) {
     var ini = chaveSemana_(Math.max(0, offsetDaData_(aus.saida)));
     var fim = chaveSemana_(offsetDaData_(somaDias_(aus.volta, -1)));
     var nSem = Math.min(6, Math.round((msDia_(fim) - msDia_(ini)) / (7 * 86400000)) + 1);
@@ -4049,7 +4074,7 @@ function enviarEmailEscalaAtualizada_(r) {
 
   var outrosTxt = outros.length ? '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px;border:1px solid ' + K.fio + ';background-color:' + K.faixa + ';"><tr><td style="padding:12px 14px;font-size:13px;line-height:1.6;color:' + K.sub + ';">' +
     '<b style="color:' + K.tinta + ';">Também fora no período:</b> ' + outros.map(function (o) { return nomeCurto_(o.morador) + ' (' + dataBr_(o.saida) + ' a ' + dataBr_(o.volta) + ')'; }).join(', ') +
-    '. A fila não escala quem está fora.</td></tr></table>' : '';
+    '. Ninguém que está fora é escalado; com a casa mais vazia, quem fica pode assumir mais de uma tarefa essencial.</td></tr></table>' : '';
 
   // 1. Alterações
   var mud = [];
