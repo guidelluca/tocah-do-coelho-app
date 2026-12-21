@@ -289,6 +289,9 @@ export const addCaixinhaEntry = ({ tipo, descricao, valor, obs = '', autor = '' 
 // Tarefas
 export const getTarefaSemana = (usuario) => getAction('getTarefaSemana', { usuario });
 export const getEscalaSemana = () => getAction('getEscalaSemana');
+export const getAusencias = () => getAction('getAusencias');
+export const registrarAusencia = (data) => postAction('registrarAusencia', data);
+export const alterarAusencia = (data) => postAction('alterarAusencia', data);
 export const getTaskRatings = (actor) => getAction('getTaskRatings', { strict: 1, actor, history: 0 });
 export const concluirTarefa = ({ usuario, tarefaNome = '', photoDataUrl }) =>
   postAction('concluirTarefa', { usuario, tarefaNome, photoDataUrl, once: true }, { timeoutMs: 45000 });

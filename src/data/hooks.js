@@ -3,6 +3,7 @@ import {
   getDesempenho,
   getCaixinha,
   getConfig,
+  getAusencias,
   getEscalaSemana,
   getFinanceSnapshot,
   getNildeWeek,
@@ -22,6 +23,8 @@ export const useCaixinha = () => useResource('caixinha', getCaixinha, { resource
 
 export const useMyTask = (resident) =>
   useResource(`task:${resident}`, () => getTarefaSemana(resident), { resources: ['feed', 'escala', 'config'], cacheQuery: queryFor('getTarefaSemana', { usuario: resident }) });
+
+export const useAusencias = () => useResource('ausencias', getAusencias, { resources: ['ausencias', 'escala'], cacheQuery: queryFor('getAusencias') });
 
 export const useEscala = () => useResource('escala', getEscalaSemana, { resources: ['feed', 'escala'], cacheQuery: queryFor('getEscalaSemana') });
 

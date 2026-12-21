@@ -150,7 +150,7 @@ export function SyncProvider({ children }) {
           else if (changed.length) invalidateResources(...changed);
           if (!first && Date.now() - lastFull > FULL_REFRESH_MS) {
             lastFull = Date.now();
-            invalidateResources('finance', 'caixinha', 'feed', 'ratings', 'escala', 'config', 'profiles', 'likes');
+            invalidateResources('finance', 'caixinha', 'feed', 'ratings', 'escala', 'config', 'profiles', 'likes', 'ausencias');
           }
           setInfo((prev) => (prev.serverWeek === state?.week && prev.today === state?.today ? prev : { serverWeek: state?.week || '', today: state?.today || '', versions: next }));
         } catch {

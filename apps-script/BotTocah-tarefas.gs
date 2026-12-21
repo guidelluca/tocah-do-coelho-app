@@ -1927,6 +1927,12 @@ function manterServidorAcordado() {
   } catch (e) {
     registrarLog('ERRO recibos', String(e));
   }
+  // Ausências registradas pelo app: define os suplentes, manda a escala atualizada e publica no app em até 5 min.
+  try {
+    processarAusencias_();
+  } catch (e) {
+    registrarLog('ERRO ausências', String(e));
+  }
 }
 
 function ligarServidorSempreAcordado() {

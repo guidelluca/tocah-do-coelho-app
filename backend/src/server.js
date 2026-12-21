@@ -13,6 +13,7 @@ const ciclo = require('./lib/ciclo');
 const { createNotificacoes } = require('./notificacoes');
 const { createRecibos } = require('./recibos');
 const { pixCopiaECola } = require('./lib/pix');
+const ausLib = require('./lib/ausencias');
 
 dotenv.config();
 
@@ -51,6 +52,9 @@ const {
   MULTAS_SHEET = 'MultasTarefas',
   AVISOS_SHEET = 'AvisosEmail',
   AJUSTES_SHEET = 'AjustesTarefas',
+  /** Suplência: ausências registradas (app ou planilha) e quem cobre cada tarefa (o Apps Script preenche). */
+  AUSENCIAS_SHEET = 'Ausencias',
+  SUPLENCIAS_SHEET = 'Suplencias',
   /** PIN da administração (opcional: sem ele, o Guilherme cria o PIN pelo app). */
   ADMIN_PIN,
   APP_SECRET,
@@ -316,7 +320,7 @@ function withWriteLock(fn) {
 }
 
 /** Versões em memória por recurso: o app consulta isso (sem tocar no Sheets) para saber o que recarregar. */
-const versions = { finance: 1, caixinha: 1, feed: 1, ratings: 1, likes: 1, profiles: 1, config: 1, avaliacao: 1 };
+const versions = { finance: 1, caixinha: 1, feed: 1, ratings: 1, likes: 1, profiles: 1, config: 1, avaliacao: 1, ausencias: 1 };
 function bump(...keys) {
   keys.forEach((k) => {
     versions[k] = (versions[k] || 0) + 1;
@@ -678,6 +682,36 @@ async function requireAdmin(body) {
     throw httpError(401, 'Entre de novo na Administração (PIN).', { code: 'ADMIN_AUTH' });
   }
   return ADMIN_MORADOR;
+}
+
+/** Igual ao requireAdmin, mas só responde se o token é do admin (sem erro). */
+async function ehAdmin(body) {
+  if (!body || !body.adminToken) return false;
+  try {
+    await requireAdmin(body);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function lerAusencias({ fresh = false } = {}) {
+  const [aRows, sRows] = await Promise.all([
+    readRangeOrEmpty(`${AUSENCIAS_SHEET}!A:H`, { fresh }),
+    readRangeOrEmpty(`${SUPLENCIAS_SHEET}!A:H`, { fresh }),
+  ]);
+  return { ausencias: ausLib.parseAusencias(aRows), suplencias: ausLib.parseSuplencias(sRows) };
+}
+
+/** Quem pode mexer na ausência: o próprio morador (com PIN, se tiver) ou o admin. */
+async function autorizarAusencia(body, morador) {
+  if (await ehAdmin(body)) return 'admin';
+  const usuario = feedLib.canonicalResident(body.usuario);
+  if (!usuario) throw httpError(400, 'Morador inválido.');
+  if (usuario !== morador) throw httpError(403, 'Só o próprio morador (ou o admin) registra essa ausência.');
+  const ctx = await avaliacaoContext({ fresh: true });
+  requireMorador(ctx, usuario, body.moradorToken);
+  return usuario;
 }
 
 async function adminLog(acao, detalhe) {
@@ -1126,6 +1160,13 @@ const getActions = {
     };
   },
 
+  /** Ausências que ainda não acabaram, com quem cobre cada tarefa (preenchido pelo Apps Script em até 5 min). */
+  async getAusencias() {
+    const hoje = ausLib.hojeSP();
+    const { ausencias, suplencias } = await lerAusencias();
+    return { hoje, ausencias: ausLib.visaoAusencias(ausencias, suplencias, hoje) };
+  },
+
   async getEscalaSemana() {
     const escala = await readEscala();
     let checks = {};
@@ -1529,6 +1570,59 @@ const postActions = {
     lastProcessAt = 0;
     setTimeout(() => processarCiclos().catch(() => {}), 50);
     return { ok: true, message: 'Tarefa entregue.', ts, ciclo: key, atrasoDias: atraso, fotos: fotos.length };
+  },
+
+  /** Registra uma ausência pelo app. O Apps Script define os suplentes e manda a "Escala atualizada" em até 5 min. */
+  async registrarAusencia(body) {
+    const morador = feedLib.canonicalResident(body.morador || body.usuario);
+    if (!morador) throw httpError(400, 'Escolha quem vai ficar fora.');
+    const quem = await autorizarAusencia(body, morador);
+    const hoje = ausLib.hojeSP();
+    const saida = ausLib.ymd(body.saida);
+    const volta = ausLib.ymd(body.volta);
+    const erro = ausLib.validarPeriodo({ saida, volta, hoje });
+    if (erro) throw httpError(400, erro);
+    await ensureSheetExists(AUSENCIAS_SHEET, ausLib.AUSENCIAS_HEADER);
+    const { ausencias } = await lerAusencias({ fresh: true });
+    const outra = ausLib.sobreposta(ausencias, { morador, saida, volta });
+    if (outra) throw httpError(409, `Já existe uma ausência de ${push.nome(morador)} de ${outra.saida.slice(8, 10)}/${outra.saida.slice(5, 7)} a ${outra.volta.slice(8, 10)}/${outra.volta.slice(5, 7)}. Altere essa.`, { code: 'SOBREPOSTA', id: outra.id });
+    const id = `aus_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
+    const registradaEm = `${spDateBr()} ${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date())}`;
+    await appendRow(`${AUSENCIAS_SHEET}!A:H`, [id, morador, `'${saida}`, `'${volta}`, quem === 'admin' ? 'registrada pelo admin no app' : 'registrada no app', registradaEm, 'ATIVA', '']);
+    if (quem === 'admin') await adminLog('registrar ausência', `${morador} · ${saida} a ${volta}`);
+    bump('ausencias');
+    return { ok: true, id, message: 'Ausência registrada. Em até 5 minutos a escala nova sai por e-mail para todos.' };
+  },
+
+  /** Muda a volta, marca que já voltou ou cancela uma ausência. */
+  async alterarAusencia(body) {
+    const id = String(body.id || '').trim();
+    const acao = String(body.acao || '');
+    if (!['volta', 'voltou', 'cancelar'].includes(acao)) throw httpError(400, 'Ação inválida.');
+    const { ausencias } = await lerAusencias({ fresh: true });
+    const aus = ausencias.find((a) => a.id === id);
+    if (!aus) throw httpError(404, 'Ausência não encontrada.');
+    if (aus.status !== 'ATIVA') throw httpError(400, 'Essa ausência já foi cancelada.');
+    await autorizarAusencia(body, aus.morador);
+    const hoje = ausLib.hojeSP();
+    const updates = [];
+    let message = '';
+    if (acao === 'cancelar' || (acao === 'voltou' && hoje <= aus.saida)) {
+      updates.push({ row: aus.linha, col: 6, value: 'CANCELADA' });
+      message = 'Ausência cancelada. A escala volta ao normal em até 5 minutos.';
+    } else {
+      const volta = acao === 'voltou' ? hoje : ausLib.ymd(body.volta);
+      const erro = acao === 'voltou' ? '' : ausLib.validarPeriodo({ saida: aus.saida, volta, hoje });
+      if (erro) throw httpError(400, erro);
+      const outra = ausLib.sobreposta(ausencias, { morador: aus.morador, saida: aus.saida, volta, ignorarId: aus.id });
+      if (outra) throw httpError(409, 'O novo período cruza com outra ausência dessa pessoa.');
+      updates.push({ row: aus.linha, col: 3, value: `'${volta}` });
+      message = acao === 'voltou' ? 'Bem-vindo de volta! A escala é atualizada em até 5 minutos.' : 'Volta alterada. A escala nova sai por e-mail em até 5 minutos.';
+    }
+    await writeCells(AUSENCIAS_SHEET, updates);
+    if (await ehAdmin(body)) await adminLog('alterar ausência', `${aus.morador} · ${acao}${body.volta ? ` · ${body.volta}` : ''}`);
+    bump('ausencias');
+    return { ok: true, message };
   },
 
   /** Avaliação anônima (1 a 5 + comentário) da entrega de outro morador. */

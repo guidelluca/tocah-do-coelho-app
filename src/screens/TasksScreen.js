@@ -3,6 +3,7 @@ import { useNavigation } from '@react-navigation/native';
 import { Screen } from '../components/Screen';
 import { MyTaskCard } from '../components/MyTaskCard';
 import { MaquinaCard } from '../components/MaquinaCard';
+import { AusenciasCard } from '../components/Ausencias';
 import { AppText, Avatar, Card, EmptyState, Icon, ListRow, SkeletonCard } from '../components/ui';
 import { useResident } from '../context/ResidentContext';
 import { useTheme } from '../theme/ThemeContext';
@@ -24,13 +25,14 @@ export function TasksScreen() {
   const nildeToday = nilde.data ? Object.keys(nilde.data.log?.[nilde.data.today] || {}).length : null;
 
   const refresh = () => {
-    invalidateResources('feed', 'escala');
+    invalidateResources('feed', 'escala', 'ausencias');
     return escala.refresh();
   };
 
   return (
     <Screen title="Tarefas" subtitle={serverWeek ? `Tarefas · ${weekRangeLabel(serverWeek)}` : 'Tarefas'} onRefresh={refresh}>
       <MyTaskCard />
+      <AusenciasCard />
 
       <Card style={{ marginBottom: spacing.md }}>
         <AppText variant="heading" style={{ marginBottom: spacing.sm }}>A casa nesta semana</AppText>
