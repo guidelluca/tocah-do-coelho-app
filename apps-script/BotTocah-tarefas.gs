@@ -1054,37 +1054,40 @@ const APP_URL = 'https://guidelluca.github.io/tocah-do-coelho-app/';
 /** Descritivo completo das tarefas (página publicada junto com o app). */
 const GUIA_TAREFAS_URL = APP_URL + 'tarefas/';
 
+// Visual dos e-mails das tarefas: sóbrio (faixa escura, fios finos, sem emojis), igual ao "Escala atualizada".
 const TOCAH_COR = {
-  bg: '#F6F4FA',
+  bg: '#EFEEF2',
   surface: '#FFFFFF',
-  surfaceAlt: '#F3EFF8',
-  text: '#1C1A26',
-  textMuted: '#625D75',
-  textSubtle: '#8F8AA3',
-  border: '#E7E2EF',
+  surfaceAlt: '#F7F6F9',
+  text: '#1F1D24',
+  textMuted: '#6E6A78',
+  textSubtle: '#9A96A3',
+  border: '#E7E4EC',
   primary: '#6A1B9A',
-  primaryDark: '#4A148C',
-  primarySoft: '#F2E7F9',
-  onPrimarySoft: '#55137E',
-  dangerSoft: '#FBE6E8',
-  onDangerSoft: '#951E28',
-  danger: '#C42B37',
-  warningSoft: '#FCF0DA',
-  onWarningSoft: '#7A4700',
-  successSoft: '#E4F4EA',
-  onSuccessSoft: '#14663A',
+  primaryDark: '#241336',
+  primarySoft: '#F5F0F9',
+  onPrimarySoft: '#4B1A6E',
+  dangerSoft: '#FBF1F2',
+  onDangerSoft: '#8A2430',
+  danger: '#A3313D',
+  warningSoft: '#FAF6EE',
+  onWarningSoft: '#6B4A12',
+  successSoft: '#F0F6F2',
+  onSuccessSoft: '#24583A',
+  escuroSub: '#B9A9CC',
+  escuroFio: '#3A2650',
 };
 
 const TOCAH_AVATAR = [
-  { bg: '#EDE4FA', fg: '#5B21B6' },
-  { bg: '#E0F0FD', fg: '#0B4A75' },
-  { bg: '#DDF6E6', fg: '#14613A' },
-  { bg: '#FDE4E8', fg: '#9F1239' },
-  { bg: '#FCF0D6', fg: '#8A4B00' },
+  { bg: '#ECE6F3', fg: '#4B2A6B' },
+  { bg: '#E4ECF2', fg: '#24465E' },
+  { bg: '#E5EFE8', fg: '#275238' },
+  { bg: '#F3E7EA', fg: '#6B2A3A' },
+  { bg: '#F3ECE2', fg: '#6A4A1F' },
 ];
 
 function htmlEmailFontStack() {
-  return "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
+  return 'Helvetica, Arial, sans-serif';
 }
 
 /** "SALA, CORREDOR E GARAGEM" -> "Sala, Corredor e Garagem" (como no app). */
@@ -1120,31 +1123,31 @@ function corAvatar_(nome) {
   return TOCAH_AVATAR[idx % TOCAH_AVATAR.length];
 }
 
+
+/** Monograma (inicial do morador) em quadrado de cantos suaves, sempre na mesma cor para cada um. */
 function htmlEmailAvatar_(nome, tamanho) {
-  var t = tamanho || 44;
+  var t = tamanho || 40;
   var c = corAvatar_(nome);
   var ini = String(nome || '?').trim().charAt(0).toUpperCase();
   return (
       '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr>' +
-      '<td width="' + t + '" height="' + t + '" align="center" valign="middle" style="width:' + t + 'px;height:' + t + 'px;border-radius:50%;' +
-      'background-color:' + c.bg + ';color:' + c.fg + ';font-family:' + htmlEmailFontStack() + ';font-size:' + Math.round(t * 0.42) +
-      'px;font-weight:900;line-height:' + t + 'px;text-align:center;">' + ini + '</td></tr></table>'
+      '<td width="' + t + '" height="' + t + '" align="center" valign="middle" style="width:' + t + 'px;height:' + t + 'px;border-radius:' + Math.max(4, Math.round(t * 0.2)) + 'px;' +
+      'background-color:' + c.bg + ';color:' + c.fg + ';font-family:' + htmlEmailFontStack() + ';font-size:' + Math.round(t * 0.4) +
+      'px;font-weight:bold;line-height:' + t + 'px;text-align:center;">' + ini + '</td></tr></table>'
   );
 }
 
+/** Rótulo pequeno (antes era "pílula"): caixa alta, cantos retos. */
 function htmlEmailPill_(texto, bg, fg) {
   return (
-      '<span style="display:inline-block;margin:0 6px 6px 0;padding:6px 12px;border-radius:999px;background-color:' + bg +
-      ';color:' + fg + ';font-family:' + htmlEmailFontStack() + ';font-size:12px;font-weight:800;line-height:1.2;">' + texto + '</span>'
+      '<span style="display:inline-block;margin:0 6px 6px 0;padding:4px 8px;border-radius:2px;background-color:' + bg +
+      ';color:' + fg + ';font-family:' + htmlEmailFontStack() + ';font-size:10px;font-weight:bold;letter-spacing:.06em;text-transform:uppercase;line-height:1.3;">' + texto + '</span>'
   );
 }
 
 function htmlLogoTarefas() {
   if (!LOGO_URL) return '';
-  return (
-      '<img src="' + LOGO_URL + '" alt="Tocah" width="56" height="56" ' +
-      'style="display:block;width:56px;height:56px;border-radius:50%;border:3px solid rgba(255,255,255,0.35);" />'
-  );
+  return '<img src="' + LOGO_URL + '" alt="" width="28" height="28" style="display:block;width:28px;height:28px;border-radius:50%;" />';
 }
 
 function htmlEmailDocOpen(preheaderTexto) {
@@ -1157,8 +1160,8 @@ function htmlEmailDocOpen(preheaderTexto) {
       '<meta name="color-scheme" content="light">\n<meta name="supported-color-schemes" content="light">\n</head>\n' +
       '<body style="margin:0;padding:0;background-color:' + TOCAH_COR.bg + ';-webkit-text-size-adjust:100%;">\n' + pre +
       '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:' + TOCAH_COR.bg + ';border-collapse:collapse;">\n' +
-      '<tr><td align="center" style="padding:24px 12px 32px;">\n' +
-      '<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;border-collapse:collapse;">\n'
+      '<tr><td align="center" style="padding:28px 12px;">\n' +
+      '<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;border-collapse:collapse;background-color:#FFFFFF;">\n'
   );
 }
 
@@ -1166,36 +1169,37 @@ function htmlEmailDocClose() {
   return '</table>\n</td></tr>\n</table>\n</body>\n</html>';
 }
 
-/** Cabeçalho igual ao card roxo do topo do app. */
+/** Cabeçalho: faixa escura com o nome da casa e o título do e-mail. */
 function htmlEmailHeroRoxo(tituloPrincipal, linhaSecundaria, tituloSemCaixaAlta, overline) {
   var ff = htmlEmailFontStack();
+  if (/Tocah do Coelho/i.test(String(tituloPrincipal)) && linhaSecundaria) {
+    // o nome da casa já está na faixa de cima: o título vira o assunto do e-mail
+    tituloPrincipal = textoSemEmoji_(linhaSecundaria);
+    linhaSecundaria = '';
+  }
+  var C = TOCAH_COR;
+  var logo = htmlLogoTarefas();
   return (
-      '<tr><td style="padding:0 0 14px;">\n' +
-      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border-radius:26px;' +
-      'background-color:' + TOCAH_COR.primary + ';background-image:linear-gradient(135deg,' + TOCAH_COR.primary + ' 0%,' + TOCAH_COR.primaryDark + ' 100%);">\n' +
-      '<tr><td style="padding:22px 22px 22px;">\n' +
-      '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>\n' +
-      '<td valign="middle" style="padding-right:14px;">' + htmlLogoTarefas() + '</td>\n' +
-      '<td valign="middle" style="font-family:' + ff + ';">\n' +
-      '<div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:rgba(255,255,255,0.78);">' +
-      (overline || 'Painel da casa') + '</div>\n' +
-      '<div style="margin-top:2px;font-size:20px;font-weight:900;line-height:1.2;color:#FFFFFF;">' + tituloPrincipal + '</div>\n' +
-      '</td></tr></table>\n' +
-      (linhaSecundaria ?
-          '<div style="margin-top:14px;padding:10px 14px;border-radius:14px;background-color:rgba(255,255,255,0.16);' +
-          'border:1px solid rgba(255,255,255,0.28);font-family:' + ff + ';font-size:13px;font-weight:700;color:#FFFFFF;line-height:1.4;">' +
-          linhaSecundaria + '</div>\n' : '') +
-      '</td></tr></table>\n' +
+      '<tr><td style="background-color:' + C.primaryDark + ';padding:18px 32px;border-bottom:1px solid ' + C.escuroFio + ';">' +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>' +
+      (logo ? '<td width="40" style="width:40px;vertical-align:middle;">' + logo + '</td>' : '') +
+      '<td style="vertical-align:middle;font-family:' + ff + ';font-size:12px;font-weight:bold;letter-spacing:.12em;text-transform:uppercase;color:#FFFFFF;">República Tocah do Coelho</td>' +
+      '<td style="vertical-align:middle;text-align:right;font-family:' + ff + ';font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:' + C.escuroSub + ';">Tarefas da casa</td>' +
+      '</tr></table></td></tr>\n' +
+      '<tr><td style="background-color:' + C.primaryDark + ';padding:24px 32px 26px;font-family:' + ff + ';">' +
+      '<div style="font-size:11px;font-weight:bold;letter-spacing:.12em;text-transform:uppercase;color:' + C.escuroSub + ';">' + (overline || 'Tarefas da casa') + '</div>' +
+      '<div style="margin-top:8px;font-size:24px;line-height:1.25;color:#FFFFFF;">' + tituloPrincipal + '</div>' +
+      (linhaSecundaria ? '<div style="margin-top:6px;font-size:14px;line-height:1.5;color:' + C.escuroSub + ';">' + linhaSecundaria + '</div>' : '') +
       '</td></tr>\n'
   );
 }
 
 function htmlEmailHeroRose(tituloPrincipal, linhaSecundaria) {
-  return htmlEmailHeroRoxo(tituloPrincipal, linhaSecundaria, true, '🚿 Banheirão');
+  return htmlEmailHeroRoxo(tituloPrincipal, linhaSecundaria, true, 'Banheirão');
 }
 
 function htmlEmailCorpoAbre() {
-  return '<tr><td style="font-family:' + htmlEmailFontStack() + ';">\n' +
+  return '<tr><td style="padding:26px 32px 14px;font-family:' + htmlEmailFontStack() + ';">\n' +
       '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">\n';
 }
 
@@ -1203,44 +1207,41 @@ function htmlEmailCorpoFecha() {
   return '</table>\n</td></tr>\n';
 }
 
-/** Card branco do app. */
+/** Bloco com fio fino. */
 function htmlEmailCard_(conteudo, estiloExtra) {
   return (
       '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px;border-collapse:separate;' +
-      'border-radius:22px;background-color:' + TOCAH_COR.surface + ';border:1px solid ' + TOCAH_COR.border + ';' + (estiloExtra || '') + '">\n' +
-      '<tr><td style="padding:18px 18px;font-family:' + htmlEmailFontStack() + ';">\n' + conteudo + '</td></tr></table>\n'
+      'background-color:' + TOCAH_COR.surface + ';border:1px solid ' + TOCAH_COR.border + ';' + (estiloExtra || '') + '">\n' +
+      '<tr><td style="padding:16px 18px;font-family:' + htmlEmailFontStack() + ';">\n' + conteudo + '</td></tr></table>\n'
   );
 }
 
 function htmlEmailChipPeriodo(textoPeriodo) {
   var t = String(textoPeriodo || '').replace('🗓️ ', '');
-  return '<div style="margin:0 0 12px;">' + htmlEmailPill_('🗓️ ' + t, TOCAH_COR.primarySoft, TOCAH_COR.onPrimarySoft) + '</div>\n';
+  return '<div style="margin:0 0 12px;font-family:' + htmlEmailFontStack() + ';font-size:11px;font-weight:bold;letter-spacing:.08em;text-transform:uppercase;color:' + TOCAH_COR.textMuted + ';">Semana · ' + t + '</div>\n';
 }
 
 function htmlEmailChipPeriodoRose(textoPeriodo) {
-  var t = String(textoPeriodo || '').replace('🗓️ ', '');
-  return '<div style="margin:0 0 12px;">' + htmlEmailPill_('🗓️ ' + t, TOCAH_COR.dangerSoft, TOCAH_COR.onDangerSoft) + '</div>\n';
+  return htmlEmailChipPeriodo(textoPeriodo);
 }
 
 function htmlEmailLead(texto, isAlerta) {
   var ff = htmlEmailFontStack();
   if (isAlerta) {
     return (
-        '<div style="margin:0 0 12px;padding:14px 16px;border-radius:18px;background-color:' + TOCAH_COR.dangerSoft + ';font-family:' + ff +
-        ';font-size:15px;font-weight:700;line-height:1.5;color:' + TOCAH_COR.onDangerSoft + ';">⏰ ' + texto + '</div>\n'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px;border-collapse:collapse;background-color:' + TOCAH_COR.dangerSoft + ';border-left:3px solid ' + TOCAH_COR.danger + ';">' +
+        '<tr><td style="padding:12px 16px;font-family:' + ff + ';font-size:14px;line-height:1.55;color:' + TOCAH_COR.onDangerSoft + ';">' + texto + '</td></tr></table>\n'
     );
   }
-  return '<p style="margin:0 0 14px;padding:0 4px;font-family:' + ff + ';font-size:15px;font-weight:600;line-height:1.55;color:' +
-      TOCAH_COR.textMuted + ';">' + texto + '</p>\n';
+  return '<p style="margin:0 0 16px;font-family:' + ff + ';font-size:14px;line-height:1.65;color:' + TOCAH_COR.textMuted + ';">' + texto + '</p>\n';
 }
 
 /** Mantida por compatibilidade (linha rótulo/valor). */
 function htmlEmailCampoCard(label, valor, corAccent, icone) {
   return (
-      '<tr><td style="padding:8px 0;border-bottom:1px solid ' + TOCAH_COR.border + ';font-family:' + htmlEmailFontStack() + ';">' +
-      '<span style="font-size:11px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:' + TOCAH_COR.textSubtle + ';">' +
-      (icone ? icone + ' ' : '') + label + '</span><br>' +
-      '<span style="font-size:15px;font-weight:700;color:' + TOCAH_COR.text + ';">' + valor + '</span></td></tr>\n'
+      '<tr><td style="padding:9px 0;border-bottom:1px solid ' + TOCAH_COR.border + ';font-family:' + htmlEmailFontStack() + ';">' +
+      '<span style="font-size:10px;font-weight:bold;letter-spacing:.08em;text-transform:uppercase;color:' + TOCAH_COR.textMuted + ';">' + label + '</span><br>' +
+      '<span style="font-size:14px;color:' + TOCAH_COR.text + ';">' + valor + '</span></td></tr>\n'
   );
 }
 
@@ -1249,39 +1250,39 @@ function htmlEmailLinhaGradiente() {
 }
 
 function htmlEmailDescricao_(desc, cor) {
-  return '<div style="margin-top:12px;font-size:14px;font-weight:600;line-height:1.6;color:' + (cor || TOCAH_COR.textMuted) + ';">' + desc + '</div>\n';
+  return '<div style="margin-top:12px;font-size:13px;line-height:1.6;color:' + (cor || TOCAH_COR.textMuted) + ';">' + desc + '</div>\n';
 }
 
-/** Quadro "Extra da semana" igual ao do card de tarefa do app. */
+/** Quadro "Extra da semana" (banheirão junto da tarefa). */
 function htmlEmailExtraBanheirao(tarefaBanheirao) {
   return (
-      '<div style="margin-top:14px;padding:14px 14px;border-radius:16px;background-color:' + TOCAH_COR.dangerSoft + ';">' +
-      '<div style="font-size:13px;font-weight:800;color:' + TOCAH_COR.onDangerSoft + ';">🚿 Extra da semana: ' +
+      '<div style="margin-top:14px;padding:12px 14px;border-left:3px solid ' + TOCAH_COR.primary + ';background-color:' + TOCAH_COR.surfaceAlt + ';">' +
+      '<div style="font-size:13px;font-weight:bold;color:' + TOCAH_COR.text + ';">Extra da semana: ' +
       nomeBonitoTarefa_(tarefaBanheirao.area) + ' · ' + prazoBonito_(tarefaBanheirao.prazo).toLowerCase() + '</div>' +
-      '<div style="margin-top:6px;font-size:13px;font-weight:600;line-height:1.55;color:' + TOCAH_COR.onDangerSoft + ';">' +
+      '<div style="margin-top:6px;font-size:13px;line-height:1.55;color:' + TOCAH_COR.textMuted + ';">' +
       tarefaBanheirao.desc + '</div></div>\n'
   );
 }
 
-/** Card do morador: avatar + nome + tarefa + pílulas de prazo/frequência + descrição. */
+/** Card do morador: monograma + nome + tarefa + rótulos de prazo/frequência + descrição. */
 function htmlEmailCartaoMorador_(nome, tarefa, extraHtml, destaque, feitoEm) {
   var ff = htmlEmailFontStack();
   var topo =
       '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr>\n' +
-      '<td width="56" valign="top" style="width:56px;">' + htmlEmailAvatar_(nome, 44) + '</td>\n' +
+      '<td width="50" valign="top" style="width:50px;">' + htmlEmailAvatar_(nome, 36) + '</td>\n' +
       '<td valign="top" style="font-family:' + ff + ';">\n' +
-      '<div style="font-size:12px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:' + TOCAH_COR.textSubtle + ';">' + nome + '</div>\n' +
-      '<div style="margin-top:2px;font-size:18px;font-weight:900;line-height:1.25;color:' + TOCAH_COR.text + ';">' + nomeBonitoTarefa_(tarefa.area) + '</div>\n' +
+      '<div style="font-size:11px;font-weight:bold;letter-spacing:.08em;text-transform:uppercase;color:' + TOCAH_COR.textMuted + ';">' + nomeCurto_(nome) + '</div>\n' +
+      '<div style="margin-top:2px;font-size:17px;font-weight:bold;line-height:1.3;color:' + TOCAH_COR.text + ';">' + nomeBonitoTarefa_(tarefa.area).replace(/\s*🐰/, '') + '</div>\n' +
       '</td></tr></table>\n';
   var statusPill = '';
-  if (feitoEm === false) statusPill = htmlEmailPill_('⏳ Falta marcar no app', TOCAH_COR.warningSoft, TOCAH_COR.onWarningSoft);
-  else if (feitoEm) statusPill = htmlEmailPill_('✅ Feita no app', TOCAH_COR.successSoft, TOCAH_COR.onSuccessSoft);
-  var pills = '<div style="margin-top:12px;">' + statusPill +
+  if (feitoEm === false) statusPill = htmlEmailPill_('Falta marcar no app', TOCAH_COR.warningSoft, TOCAH_COR.onWarningSoft);
+  else if (feitoEm) statusPill = htmlEmailPill_('Feita no app', TOCAH_COR.successSoft, TOCAH_COR.onSuccessSoft);
+  var pills = '<div style="margin-top:10px;">' + statusPill +
       (tarefa.prazo ? htmlEmailPill_(prazoBonito_(tarefa.prazo), TOCAH_COR.primarySoft, TOCAH_COR.onPrimarySoft) : '') +
       (tarefa.freq ? htmlEmailPill_(tarefa.freq, TOCAH_COR.surfaceAlt, TOCAH_COR.textMuted) : '') +
       '</div>\n';
   return htmlEmailCard_(topo + pills + htmlEmailDescricao_(tarefa.desc) + (extraHtml || ''),
-      destaque ? 'border:2px solid ' + TOCAH_COR.primary + ';' : '');
+      destaque ? 'border-left:3px solid ' + TOCAH_COR.primary + ';' : '');
 }
 
 function htmlEmailCartaoTarefaRoxo(nome, tarefa) {
@@ -1289,18 +1290,7 @@ function htmlEmailCartaoTarefaRoxo(nome, tarefa) {
 }
 
 function htmlEmailCartaoBanheirao(nome, tarefa) {
-  var ff = htmlEmailFontStack();
-  var topo =
-      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr>\n' +
-      '<td width="56" valign="top" style="width:56px;">' + htmlEmailAvatar_(nome, 44) + '</td>\n' +
-      '<td valign="top" style="font-family:' + ff + ';">\n' +
-      '<div style="font-size:12px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:' + TOCAH_COR.onDangerSoft + ';">Banheirão · ' + nome + '</div>\n' +
-      '<div style="margin-top:2px;font-size:18px;font-weight:900;line-height:1.25;color:' + TOCAH_COR.text + ';">' + nomeBonitoTarefa_(tarefa.area) + '</div>\n' +
-      '</td></tr></table>\n';
-  var pills = '<div style="margin-top:12px;">' +
-      htmlEmailPill_(prazoBonito_(tarefa.prazo), TOCAH_COR.dangerSoft, TOCAH_COR.onDangerSoft) +
-      htmlEmailPill_(tarefa.freq, TOCAH_COR.surfaceAlt, TOCAH_COR.textMuted) + '</div>\n';
-  return htmlEmailCard_(topo + pills + htmlEmailDescricao_(tarefa.desc));
+  return htmlEmailCartaoMorador_(nome, tarefa, '', true);
 }
 
 function htmlEmailSeparadorBanheirao() {
@@ -1309,10 +1299,9 @@ function htmlEmailSeparadorBanheirao() {
 
 function htmlEmailCaixaMulta() {
   return (
-      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px;border-collapse:separate;' +
-      'border-radius:18px;background-color:' + TOCAH_COR.warningSoft + ';">\n' +
-      '<tr><td style="padding:14px 16px;font-family:' + htmlEmailFontStack() + ';font-size:13px;font-weight:600;line-height:1.55;color:' + TOCAH_COR.onWarningSoft + ';">' +
-      '⚠️ <b style="font-weight:800;">Regras da casa:</b> multa de <b style="font-weight:800;">R$&nbsp;60,00</b> para a caixinha ' +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 12px;border-collapse:collapse;background-color:' + TOCAH_COR.surfaceAlt + ';border:1px solid ' + TOCAH_COR.border + ';">\n' +
+      '<tr><td style="padding:14px 16px;font-family:' + htmlEmailFontStack() + ';font-size:13px;line-height:1.55;color:' + TOCAH_COR.textMuted + ';">' +
+      '<b style="color:' + TOCAH_COR.text + ';">Regras da casa:</b> multa de R$&nbsp;60,00 para a caixinha ' +
       'em caso de descumprimento ou atraso recorrente nas tarefas combinadas.</td></tr></table>\n'
   );
 }
@@ -1320,23 +1309,19 @@ function htmlEmailCaixaMulta() {
 function htmlEmailBotaoApp_() {
   if (!APP_URL) return '';
   return (
-      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 12px;border-collapse:separate;"><tr>' +
-      '<td align="center" style="border-radius:16px;background-color:' + TOCAH_COR.primary + ';">' +
-      '<a href="' + APP_URL + '" style="display:block;padding:15px 18px;font-family:' + htmlEmailFontStack() +
-      ';font-size:15px;font-weight:900;color:#FFFFFF;text-decoration:none;border-radius:16px;">Abrir o app da casa 🐰</a></td></tr></table>\n'
+      '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 4px;border-collapse:collapse;"><tr>' +
+      '<td style="background-color:' + TOCAH_COR.primary + ';">' +
+      '<a href="' + APP_URL + '" style="display:inline-block;padding:12px 24px;font-family:' + htmlEmailFontStack() +
+      ';font-size:13px;font-weight:bold;letter-spacing:.02em;color:#FFFFFF;text-decoration:none;">Abrir o app da casa</a></td></tr></table>\n'
   );
 }
 
 function htmlEmailRodape(textoRodape) {
   return (
-      '<tr><td align="center" style="padding:10px 16px 0;font-family:' + htmlEmailFontStack() + ';">\n' +
-      htmlEmailBotaoApp_() +
-      '<div style="margin-top:8px;font-size:11px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:' + TOCAH_COR.textSubtle + ';">' +
-      '🐰 República Tocah do Coelho</div>\n' +
-      '<div style="margin-top:6px;font-size:12px;font-weight:600;line-height:1.5;color:' + TOCAH_COR.textSubtle + ';">' +
-      (textoRodape || 'Mensagem automática das tarefas. A escala também está no app. Qualquer troca, alinhe no grupo da casa.') + '</div>\n' +
-      '<div style="margin-top:6px;font-size:12px;font-weight:700;"><a href="' + GUIA_TAREFAS_URL + '" style="color:' + TOCAH_COR.primary + ';text-decoration:none;">Como funcionam as tarefas &rarr;</a></div>\n' +
-      '</td></tr>\n'
+      '<tr><td style="padding:4px 32px 30px;font-family:' + htmlEmailFontStack() + ';">' + htmlEmailBotaoApp_() + '</td></tr>\n' +
+      '<tr><td style="padding:18px 32px;background-color:' + TOCAH_COR.surfaceAlt + ';border-top:1px solid ' + TOCAH_COR.border + ';font-family:' + htmlEmailFontStack() + ';font-size:11px;line-height:1.6;color:' + TOCAH_COR.textMuted + ';">' +
+      (textoRodape || 'Mensagem automática das tarefas da República Tocah do Coelho, Campinas/SP. A escala também está no app. ' +
+        '<a href="' + GUIA_TAREFAS_URL + '" style="color:' + TOCAH_COR.primary + ';text-decoration:none;">Como funcionam as tarefas</a>.') + '</td></tr>\n'
   );
 }
 
@@ -1792,7 +1777,7 @@ function estrelasLinkEmail_(link, alvo) {
   var celulas = '';
   for (var n = 1; n <= 5; n++) {
     celulas += '<td align="center" style="padding:0 2px;"><a href="' + link + '&alvo=' + encodeURIComponent(alvo) + '&nota=' + n + '#' + alvo + '" ' +
-      'style="display:block;padding:8px 0;border-radius:12px;background-color:' + TOCAH_COR.surfaceAlt + ';font-family:' + ff + ';font-size:22px;line-height:1;color:#F5A524;text-decoration:none;" title="' + n + ' estrela' + (n > 1 ? 's' : '') + '">' +
+      'style="display:block;padding:8px 0;border-radius:12px;background-color:' + TOCAH_COR.surfaceAlt + ';font-family:' + ff + ';font-size:20px;line-height:1;color:#6A1B9A;text-decoration:none;" title="' + n + ' estrela' + (n > 1 ? 's' : '') + '">' +
       '★<span style="display:block;margin-top:2px;font-size:11px;font-weight:800;color:' + TOCAH_COR.textMuted + ';">' + n + '</span></a></td>';
   }
   return '<div style="margin-top:12px;font-family:' + ff + ';font-size:12px;font-weight:800;color:' + TOCAH_COR.textMuted + ';text-align:center;">Toque na nota (confirma na página):</div>' +
@@ -1816,10 +1801,10 @@ function cardEntregaEmail_(e, cid, totalFotos, link) {
 }
 
 function botaoAvaliar_(texto, url) {
-  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 12px;border-collapse:separate;"><tr>' +
-    '<td align="center" style="border-radius:16px;background-color:' + TOCAH_COR.primary + ';">' +
-    '<a href="' + (url || APP_URL) + '" style="display:block;padding:15px 18px;font-family:' + htmlEmailFontStack() +
-    ';font-size:15px;font-weight:900;color:#FFFFFF;text-decoration:none;border-radius:16px;">' + texto + '</a></td></tr></table>';
+  return '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 14px;border-collapse:collapse;"><tr>' +
+    '<td style="background-color:' + TOCAH_COR.primary + ';">' +
+    '<a href="' + (url || APP_URL) + '" style="display:inline-block;padding:12px 24px;font-family:' + htmlEmailFontStack() +
+    ';font-size:13px;font-weight:bold;color:#FFFFFF;text-decoration:none;">' + texto + '</a></td></tr></table>';
 }
 
 function htmlAvaliacaoAberta_(destNome, aviso, cids, totais) {
@@ -2398,6 +2383,21 @@ function contaQueRoda_() {
   try { return String(Session.getEffectiveUser().getEmail() || '').toLowerCase(); } catch (e) { return ''; }
 }
 
+/** Tira emojis (e o espaço que vinha junto) de um texto. */
+function textoSemEmoji_(t) {
+  return String(t || '').replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}][\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]*(\u{200D}[\p{Extended_Pictographic}][\u{FE0F}]?)*\s?/gu, '')
+      .replace(/\u{FE0F}/gu, '').replace(/ {2,}/g, ' ').replace(/^\s+|\s+$/g, '');
+}
+
+/** Padroniza o visual de todo e-mail: sem emojis, sem letras extra-pesadas e sem cantos muito arredondados. */
+function htmlEmailSobrio_(html) {
+  return String(html)
+      .replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}][\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]*(\u{200D}[\p{Extended_Pictographic}][\u{FE0F}]?)*\s?/gu, '')
+      .replace(/\u{FE0F}/gu, '')
+      .replace(/font-weight:\s*(800|900)/g, 'font-weight:bold')
+      .replace(/border-radius:\s*(999px|(1[0-9]|2[0-9]|3[0-9])px)/g, 'border-radius:2px');
+}
+
 function enviarEmail_(opts) {
   // Remetente: só a conta da casa manda e-mail para os moradores. Rodando em outra conta (ex.: a pessoal),
   // só deixa passar teste para você mesmo; o resto fica pendente e sai quando a conta da casa rodar.
@@ -2413,6 +2413,8 @@ function enviarEmail_(opts) {
     }
   }
   if (casa) opts.replyTo = casa; // respostas vão para a casa, nunca para um e-mail pessoal
+  opts.subject = textoSemEmoji_(opts.subject);
+  if (opts.htmlBody) opts.htmlBody = htmlEmailSobrio_(opts.htmlBody);
   var restantes = MailApp.getRemainingDailyQuota();
   var destinatarios = String([opts.to, opts.cc, opts.bcc].filter(Boolean).join(',')).split(',').filter(function (x) { return x.trim(); }).length || 1;
   if (restantes < destinatarios) {
@@ -3013,16 +3015,12 @@ function htmlSemanaMaquina_(escala, destaque) {
 
 function htmlDicaMaquina_(icone, titulo, texto) {
   var ff = htmlEmailFontStack();
-  return '<tr><td valign="top" width="44" style="padding:0 12px 14px 0;">' +
-      '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr>' +
-      '<td width="40" height="40" align="center" valign="middle" style="width:40px;height:40px;border-radius:14px;background-color:' + TOCAH_COR.primarySoft +
-      ';font-size:20px;line-height:40px;text-align:center;">' + icone + '</td></tr></table></td>' +
+  return '<tr><td valign="top" width="14" style="width:14px;padding:3px 12px 14px 0;"><div style="width:3px;height:34px;background-color:' + TOCAH_COR.primary + ';"></div></td>' +
       '<td valign="top" style="padding:0 0 14px;font-family:' + ff + ';">' +
-      '<div style="font-size:14px;font-weight:900;color:' + TOCAH_COR.text + ';">' + titulo + '</div>' +
-      '<div style="margin-top:2px;font-size:13px;font-weight:600;line-height:1.45;color:' + TOCAH_COR.textMuted + ';">' + texto + '</div>' +
+      '<div style="font-size:14px;font-weight:bold;color:' + TOCAH_COR.text + ';">' + titulo + '</div>' +
+      '<div style="margin-top:2px;font-size:13px;line-height:1.5;color:' + TOCAH_COR.textMuted + ';">' + texto + '</div>' +
       '</td></tr>';
 }
-
 function montarHtmlMaquina_(q) {
   var ff = htmlEmailFontStack();
   var nome = nomeCurto_(q.morador.nome);
@@ -3315,28 +3313,15 @@ function htmlTituloCard_(t) {
 }
 
 function htmlHeroGasto_(overline, valor, titulo, sub, emoji) {
-  var ff = htmlEmailFontStack();
-  return '<tr><td style="padding:0 0 14px;">' +
-      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border-radius:28px;' +
-      'background-color:' + TOCAH_COR.primary + ';background-image:linear-gradient(150deg,' + TOCAH_COR.primary + ' 0%,' + TOCAH_COR.primaryDark + ' 100%);">' +
-      '<tr><td align="center" style="padding:24px 22px;font-family:' + ff + ';">' +
-      '<div style="font-size:11px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:rgba(255,255,255,0.78);">' + overline + '</div>' +
-      '<div style="margin:14px 0 4px;font-size:34px;line-height:1;">' + (emoji || '🧾') + '</div>' +
-      '<div style="margin-top:8px;font-size:34px;font-weight:900;line-height:1.1;color:#FFFFFF;">' + valor + '</div>' +
-      '<div style="margin-top:8px;font-size:17px;font-weight:800;line-height:1.3;color:#FFFFFF;">' + titulo + '</div>' +
-      (sub ? '<div style="margin-top:6px;font-size:13px;font-weight:600;line-height:1.5;color:rgba(255,255,255,0.86);">' + sub + '</div>' : '') +
-      '</td></tr></table></td></tr>\n';
+  return htmlEmailHeroRoxo(titulo, sub || '', true, overline).replace('>Tarefas da casa</td>', '>Finanças da casa</td>').replace(
+      '<div style="margin-top:8px;font-size:24px;line-height:1.25;color:#FFFFFF;">',
+      '<div style="margin-top:10px;font-size:30px;font-weight:bold;line-height:1.1;color:#FFFFFF;">' + valor + '</div>' +
+      '<div style="margin-top:8px;font-size:18px;line-height:1.3;color:#FFFFFF;">');
 }
 
 function htmlRodapeGastos_() {
-  return '<tr><td align="center" style="padding:10px 16px 0;font-family:' + htmlEmailFontStack() + ';">\n' +
-      htmlEmailBotaoApp_() +
-      '<div style="margin-top:8px;font-size:11px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:' + TOCAH_COR.textSubtle + ';">🐰 República Tocah do Coelho</div>\n' +
-      '<div style="margin-top:6px;font-size:12px;font-weight:600;line-height:1.5;color:' + TOCAH_COR.textSubtle + ';">' +
-      'Aviso automático das finanças da casa: sai sempre que entra um gasto novo, pelo app ou direto na planilha. Algo errado? Corrija no app (Finanças) ou avise no grupo.</div>\n' +
-      '</td></tr>\n';
+  return htmlEmailRodape('Aviso automático das finanças da casa: sai sempre que entra um gasto novo, pelo app ou direto na planilha. Algo errado? Corrija no app (Finanças) ou avise no grupo.');
 }
-
 /** Totais do mês do morador (aba do mês): "seu total" e o que deve/recebe em acertos. */
 function htmlResumoMorador_(nome, snap) {
   var n = normNome_(nome);
