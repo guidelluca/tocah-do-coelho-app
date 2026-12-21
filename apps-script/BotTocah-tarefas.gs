@@ -4063,10 +4063,10 @@ function enviarEmailEscalaAtualizada_(r) {
   var hero = '<tr><td style="background-color:' + K.escuro + ';padding:26px 32px 28px;">' +
     '<div style="font-size:11px;font-weight:bold;letter-spacing:.12em;text-transform:uppercase;color:' + K.escuroSub + ';">' +
     (cancelada ? 'Ausência cancelada' : r.reajuste ? 'Substituto alterado' : r.primeira ? 'Comunicado de ausência' : 'Ausência alterada') + '</div>' +
-    '<div style="margin-top:8px;font-size:26px;line-height:1.2;color:#ffffff;">' + nome + (cancelada ? ' não estará mais fora' : ' estará fora de casa') + '</div>' +
+    '<div style="margin-top:8px;font-size:26px;line-height:1.2;color:#ffffff;">' + (cancelada ? 'Ausência cancelada' : 'Escala atualizada') + '</div>' +
     '<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:16px;"><tr>' +
-    [['Saída', dataBr_(aus.saida), DIAS[dow(aus.saida)]], ['Retorno', dataBr_(aus.volta), DIAS[dow(aus.volta)]], ['Duração', dur + ' dia' + (dur === 1 ? '' : 's'), cancelada ? 'cancelada' : 'corridos']].map(function (c, k) {
-      return '<td style="padding:0 ' + (k < 2 ? 22 : 0) + 'px 0 ' + (k ? 22 : 0) + 'px;' + (k ? 'border-left:1px solid ' + K.escuroFio + ';' : '') + '">' +
+    [['Ausente', nome, ''], ['Saída', dataBr_(aus.saida), DIAS[dow(aus.saida)]], ['Retorno', dataBr_(aus.volta), DIAS[dow(aus.volta)]], ['Duração', dur + ' dia' + (dur === 1 ? '' : 's'), cancelada ? 'cancelada' : 'corridos']].map(function (c, k) {
+      return '<td style="vertical-align:top;padding:0 ' + (k < 3 ? 20 : 0) + 'px 0 ' + (k ? 20 : 0) + 'px;' + (k ? 'border-left:1px solid ' + K.escuroFio + ';' : '') + '">' +
         '<div style="font-size:10px;font-weight:bold;letter-spacing:.1em;text-transform:uppercase;color:' + K.escuroSub + ';">' + c[0] + '</div>' +
         '<div style="margin-top:3px;font-size:20px;font-weight:bold;color:#ffffff;">' + c[1] + '</div>' +
         '<div style="font-size:12px;color:' + K.escuroSub + ';">' + c[2] + '</div></td>';
