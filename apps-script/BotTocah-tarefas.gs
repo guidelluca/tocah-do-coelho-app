@@ -3607,7 +3607,7 @@ function testeTodasNotificacoes() {
 
 var ABA_AUSENCIAS = 'Ausencias';
 var ABA_SUPLENCIAS = 'Suplencias';
-var AUSENCIAS_CAB = ['id', 'morador', 'saida', 'volta', 'motivo', 'registradaEm', 'status', 'aplicadaComo'];
+var AUSENCIAS_CAB = ['id', 'morador', 'saida', 'volta', 'obs', 'registradaEm', 'status', 'aplicadaComo'];
 var SUPLENCIAS_CAB = ['semana', 'tarefa', 'titular', 'suplente', 'nivel', 'peso', 'ausenciaId', 'criadaEm'];
 var SUPLENCIA_DIAS_MIN = 4;          // fora 4+ dias da semana (seg a dom) → precisa de suplente
 var SUPLENCIA_LONGA_DIAS = 31;       // ausência longa: nível 3 também ganha suplente
@@ -3968,7 +3968,7 @@ function enviarEmailEscalaAtualizada_(r) {
 
   var titulo = cancelada ? 'Ausência cancelada' : r.reajuste ? 'Suplente trocado' : r.primeira ? 'Mudança na escala' : 'Ausência alterada';
   var chip = cancelada ? '↩️ ' + nome + ' não vai mais ficar fora'
-    : '✈️ ' + nome + ' fora de ' + periodo + (aus.motivo ? ' · ' + aus.motivo : '');
+    : '✈️ ' + nome + ' fora de ' + periodo;
   var faixa = function (ch) { return dataBr_(ch) + ' a ' + dataBr_(somaDias_(ch, 6)); };
   var nomeT = function (area) { return nomeBonitoTarefa_(area).replace(/ 🐰/, ''); };
   var avatarVazio = function (t, icone) {
@@ -4081,13 +4081,12 @@ function abrirRegistroAusencia() {
     '<label>Volta (primeiro dia de volta em casa)</label><input type="date" id="v">' +
     '<div class="chips" style="margin-top:6px"><span class="c">ou duração: </span>' +
     [3, 7, 14, 30].map(function (d) { return '<button onclick="dur(' + d + ')">' + (d === 7 ? '1 semana' : d === 14 ? '2 semanas' : d === 30 ? '1 mês' : d + ' dias') + '</button>'; }).join('') + '</div>' +
-    '<label>Motivo</label><select id="mo"><option>Viagem</option><option>Doença</option><option>Família</option><option>Trabalho</option><option>Outro</option></select>' +
     '<button class="ok" id="b" onclick="ok()">Registrar e mandar a escala nova</button><p class="c" id="r"></p>' +
     '<script>function dur(d){var s=document.getElementById("s").value;if(!s)return;var t=new Date(s+"T12:00:00");t.setDate(t.getDate()+d);document.getElementById("v").value=t.toISOString().slice(0,10)}' +
     'function ok(){var b=document.getElementById("b");b.disabled=true;b.textContent="Aplicando...";google.script.run.withSuccessHandler(function(m){document.getElementById("r").textContent=m;b.textContent="Feito";setTimeout(function(){google.script.host.close()},2500)})' +
     '.withFailureHandler(function(e){document.getElementById("r").textContent="Erro: "+e.message;b.disabled=false;b.textContent="Registrar e mandar a escala nova"})' +
-    '.registrarAusencia({morador:document.getElementById("m").value,saida:document.getElementById("s").value,volta:document.getElementById("v").value,motivo:document.getElementById("mo").value})}</script>';
-  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(360).setHeight(470), '✈️ Registrar ausência');
+    '.registrarAusencia({morador:document.getElementById("m").value,saida:document.getElementById("s").value,volta:document.getElementById("v").value})}</script>';
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(360).setHeight(400), '✈️ Registrar ausência');
 }
 
 /** Chamado pela tela de registro. */
@@ -4099,7 +4098,7 @@ function registrarAusencia(f) {
   if (volta <= saida) throw new Error('A volta tem que ser depois da saída.');
   var aba = abaComCabecalho_(ABA_AUSENCIAS, AUSENCIAS_CAB);
   var id = 'aus_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-  aba.appendRow([id, m.nome, saida, volta, String(f.motivo || '').slice(0, 60), Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm'), 'ATIVA', '']);
+  aba.appendRow([id, m.nome, saida, volta, '', Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm'), 'ATIVA', '']);
   aba.getRange(aba.getLastRow(), 3, 1, 2).setNumberFormat('@').setValues([[saida, volta]]);
   var r = processarAusencias_();
   return r.alteradas ? 'Ausência registrada. A escala nova foi enviada para todos.' : 'Ausência registrada.';
