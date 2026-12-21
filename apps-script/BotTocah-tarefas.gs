@@ -523,6 +523,7 @@ function lembreteUltimoDiaTocah() {
 }
 
 function executarEnvioSoloBanheirao(isLembrete) {
+  garantirAusenciasAplicadas_();
   const banheiraoResp = getBanheiraoSemana();
   const tarefaBanheirao = getTarefaBanheirao();
   if (!banheiraoResp) {
@@ -1347,6 +1348,15 @@ function montarHtmlEmailUnico(atribuicoes, isLembrete, banheiraoResp, tarefaBanh
         'O prazo da semana está acabando. Ainda falta marcar no app: <b>' + faltam.join(', ') + '</b>.' :
         'Todo mundo já marcou a tarefa no app nesta semana. Valeu, galera! 🎉';
   }
+
+  try {
+    var fora = lerAusencias_().filter(function (x) { return x.status === 'ATIVA' && x.volta && diasForaNaSemana_(x, 0) >= SUPLENCIA_DIAS_MIN; });
+    if (fora.length) {
+      intro += '<br><br><b style="color:' + TOCAH_COR.text + ';">Fora nesta semana:</b> ' + fora.map(function (x) {
+        return nomeCurto_(x.morador) + ' (' + dataBr_(x.saida) + ' a ' + dataBr_(x.volta) + ')';
+      }).join(', ') + '. As tarefas deles estão com os suplentes abaixo; as que podem esperar ficam pausadas.';
+    }
+  } catch (e) {}
 
   var cards = '';
   atribuicoes.forEach(function (a) {
@@ -2368,6 +2378,7 @@ function residenteDaPlanilha_(offset, a) {
 
 /** Escala com os ajustes do admin (troca de tarefa e dispensa) para os e-mails. */
 function atribuicoesComAjustes_(offset) {
+  garantirAusenciasAplicadas_();
   var aj = ajustesDoCiclo_(offset);
   return getAtribuicoesSemana(offset)
       .filter(function (a) { return !((aj[normNome_(a.morador.nome)] || {}).dispensa); })
@@ -3699,25 +3710,23 @@ function getAtribuicoesSemana(offsetSemana) {
   var lista = getAtribuicoesSemanaBase_(offsetSemana);
   var sup = suplenciasDaSemana_(chaveSemana_(offsetSemana)).filter(function (s) { return prioridadeTarefa_(s.tarefa).trecho !== 'BANHEIR'; });
   if (!sup.length) return lista;
-  lista = lista.map(function (a) { return { morador: a.morador, tarefa: a.tarefa }; });
+  // junta tudo de cada pessoa numa lista e só no fim combina (evita "A + B: A: ..." repetido)
+  var porPessoa = lista.map(function (a) { return { morador: a.morador, tarefas: [a.tarefa] }; });
   sup.forEach(function (s) {
     var i = -1;
-    for (var k = 0; k < lista.length; k++) if (normNome_(lista[k].morador.nome) === s.titular) i = k;
+    for (var k = 0; k < porPessoa.length; k++) if (normNome_(porPessoa[k].morador.nome) === s.titular) i = k;
     if (i < 0) return;
-    var tarefa = lista[i].tarefa;
-    lista.splice(i, 1);
+    var tarefa = porPessoa[i].tarefas[0];
+    porPessoa.splice(i, 1);
     if (!s.suplente) return; // pausada até a volta
     var coberta = Object.assign({}, tarefa, { desc: '<b>Cobrindo ' + nomeCurto_(s.titular) + ' (ausente).</b><br>' + tarefa.desc, suplenciaDe: s.titular });
-    for (var j = 0; j < lista.length; j++) {
-      if (normNome_(lista[j].morador.nome) === s.suplente) {
-        lista[j] = { morador: lista[j].morador, tarefa: juntarTarefas_([lista[j].tarefa, coberta]) };
-        return;
-      }
+    for (var j = 0; j < porPessoa.length; j++) {
+      if (normNome_(porPessoa[j].morador.nome) === s.suplente) { porPessoa[j].tarefas.push(coberta); return; }
     }
     var m = moradorPorNome_(s.suplente);
-    if (m) lista.push({ morador: m, tarefa: coberta });
+    if (m) porPessoa.push({ morador: m, tarefas: [coberta] });
   });
-  return lista;
+  return porPessoa.map(function (p) { return { morador: p.morador, tarefa: juntarTarefas_(p.tarefas) }; });
 }
 
 /** Banheirão da semana COM as ausências. */
@@ -3762,7 +3771,7 @@ function tarefasBaseDe_(nome, offsetSemana) {
  * Escolhe o suplente da tarefa na semana pela fila de justiça.
  * suplNovas: suplências já decididas nesta rodada (contam para carga e histórico).
  */
-function escolherSuplente_(offsetSemana, titular, ausencias, suplExistentes, suplNovas) {
+function escolherSuplente_(offsetSemana, titular, ausencias, suplExistentes, suplNovas, maxCarga) {
   var chave = chaveSemana_(offsetSemana);
   var segunda = segundaDaSemana_(offsetSemana);
   var todas = suplExistentes.concat(suplNovas);
@@ -3784,6 +3793,7 @@ function escolherSuplente_(offsetSemana, titular, ausencias, suplExistentes, sup
     var recente = ultima !== null && offsetSemana - ultima < SUPLENCIA_INTERVALO_SEMANAS;
     return { nome: n, carga: carga, peso: peso, ultima: ultima, recente: recente };
   });
+  if (maxCarga) candidatos = candidatos.filter(function (c) { return c.carga < maxCarga; });
   candidatos.sort(function (a, b) {
     return ((a.carga >= 2) - (b.carga >= 2)) || (a.recente - b.recente) || (a.peso - b.peso) ||
       ((a.ultima === null ? -999 : a.ultima) - (b.ultima === null ? -999 : b.ultima)) || (a.carga - b.carga) || (a.nome < b.nome ? -1 : 1);
@@ -3812,6 +3822,23 @@ function assinaturaAusencia_(a) { return [a.morador, a.saida, a.volta, a.status]
  * manda o e-mail "Escala atualizada" e publica a escala no app.
  */
 var processandoAusencias_ = false;
+
+/** Antes de mandar qualquer escala: aplica ausências novas ou alteradas (sem publicar de novo no app). */
+function garantirAusenciasAplicadas_() {
+  if (processandoAusencias_) return;
+  try {
+    processarAusencias_({ semPublicar: true });
+  } catch (e) {
+    registrarLog('ERRO ausências', String(e));
+  }
+}
+
+/** Só a conta da casa marca a ausência como aplicada e manda o "Escala atualizada" (outra conta só calcula os suplentes). */
+function rodandoNaContaDaCasa_() {
+  var casa = emailCasa_();
+  var conta = contaQueRoda_();
+  return !casa || !conta || conta === casa;
+}
 
 function processarAusencias_(opts) {
   opts = opts || {};
@@ -3842,6 +3869,7 @@ function aplicarAusencias_() {
     var agora = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm');
     var relatorios = [];
     var porId = {};
+    var naCasa = rodandoNaContaDaCasa_();
 
     var aplicar = function (aus, reajuste) {
       if (!aus.id) {
@@ -3874,8 +3902,9 @@ function aplicarAusencias_() {
               var antesValido = antes && !ausencias.some(function (o) {
                 return o.status === 'ATIVA' && o.morador === antes && diasForaNaSemana_(o, w) >= SUPLENCIA_DIAS_MIN;
               });
-              sup = antesValido ? antes : escolherSuplente_(w, aus.morador, ausencias, outras, novas);
-              if (!sup) registrarLog('ERRO suplência', 'Ninguém disponível para ' + nomeBonitoTarefa_(area) + ' na semana ' + dataBr_(chave));
+              // nível 3 (ausência longa) só ganha suplente se alguém estiver com menos de 2 tarefas; senão fica pausada
+              sup = antesValido ? antes : escolherSuplente_(w, aus.morador, ausencias, outras, novas, pr.nivel === 3 ? 2 : 0);
+              if (!sup && pr.nivel < 3) registrarLog('ERRO suplência', 'Ninguém disponível para ' + nomeBonitoTarefa_(area) + ' na semana ' + dataBr_(chave));
             }
             novas.push({ semana: chave, tarefa: area, titular: aus.morador, suplente: sup, nivel: pr.nivel, peso: pr.peso, ausenciaId: aus.id, criadaEm: agora });
           });
@@ -3891,7 +3920,7 @@ function aplicarAusencias_() {
         }));
       }
       cacheSuplencias_ = final;
-      abaA.getRange(aus.linha, 8).setValue(assinaturaAusencia_(aus));
+      if (naCasa) abaA.getRange(aus.linha, 8).setValue(assinaturaAusencia_(aus));
       var rel = porId[aus.id];
       if (rel) { rel.novas = novas; rel.semFazer = semFazer; rel.reajuste = rel.reajuste && reajuste; }
       else {
@@ -3911,6 +3940,7 @@ function aplicarAusencias_() {
     }
 
     relatorios.forEach(function (r) {
+      if (!naCasa) return; // o e-mail para todos sai quando a conta da casa rodar (a cada 5 min)
       if (!r.novas.length && !r.antigas.length) return; // nada mudou na escala
       try { enviarEmailEscalaAtualizada_(r); } catch (e) { registrarLog('ERRO e-mail escala atualizada', String(e)); }
     });
