@@ -122,6 +122,7 @@ function abrirMenuBotTarefas() {
 
   var recibosMenu = ui.createMenu('🧾 Comprovantes do aluguel')
       .addItem('Enviar comprovantes pendentes agora', 'enviarRecibosAgora')
+      .addItem('Ligar envio imediato (confirmação na hora)', 'ligarEnvioImediato')
       .addItem('Salvar no Drive da casa os documentos já enviados', 'arquivarRecibosEnviados')
       .addItem('Gerar comprovantes retroativos do ano (só Drive)', 'gerarComprovantesRetroativos')
       .addItem('Organizar o Drive da casa (prévia)', 'organizarDriveCasaPrevia')
@@ -4456,4 +4457,61 @@ function mostrarFilaSuplencia() {
     linhas.map(function (l, i) { return '<tr><td>' + (i + 1) + '</td><td>' + l.nome + '</td><td>' + l.peso.toFixed(1).replace('.', ',') + ' (' + l.vezes + 'x)</td><td>' + (l.ultima ? 'semana de ' + dataBr_(l.ultima) : 'nunca') + '</td></tr>'; }).join('') +
     '</table><p style="color:#625D75;font-size:12px">Regras: vai quem cobriu menos peso nas últimas 8 semanas; no empate, quem foi escalado há mais tempo. Ninguém fica com 3 tarefas e ninguém é escalado de novo em menos de 3 semanas se houver outro disponível. Pesos: Cozinha e Banheirão 1,5; demais 1,0.</p>';
   SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(460).setHeight(380), 'Fila de suplência');
+}
+
+
+/* =====================================================================
+ * ENVIO IMEDIATO
+ * O servidor do app chama este endereço (web app do Apps Script) logo depois de um pagamento confirmado,
+ * comprovante emitido ou ausência registrada, e o e-mail sai na hora em vez de esperar o gatilho de 5 minutos.
+ * Para ligar: Implantar → Nova implantação → App da Web (Executar como: eu, conta da casa; Quem pode acessar: qualquer pessoa)
+ * e depois rodar ligarEnvioImediato (menu Bot Tarefas → Comprovantes do aluguel → Ligar envio imediato).
+ * O gatilho de 5 minutos continua como garantia.
+ * ===================================================================== */
+
+function doPost(e) {
+  var corpo = {};
+  try { corpo = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (x) {}
+  var saida = function (o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); };
+  var segredo = configValor_('segredoScript', '');
+  if (!segredo || String(corpo.segredo || '') !== segredo) return saida({ ok: false, erro: 'segredo inválido' });
+  if (!rodandoNaContaDaCasa_()) return saida({ ok: false, erro: 'o app da web precisa rodar na conta da casa' });
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) return saida({ ok: false, erro: 'ocupado, o gatilho de 5 min envia' });
+  var feito = [];
+  try {
+    var acao = String(corpo.acao || '');
+    if (acao === 'recibos' || acao === 'tudo') {
+      try { enviarRecibosIndividuaisPendentes_(); feito.push('recibos'); } catch (x) { registrarLog('ERRO envio imediato recibos', String(x)); }
+    }
+    if (acao === 'comprovantes' || acao === 'tudo') {
+      try { enviarComprovantesPendentes_(); feito.push('comprovantes'); } catch (x) { registrarLog('ERRO envio imediato comprovantes', String(x)); }
+    }
+    if (acao === 'ausencias' || acao === 'tudo') {
+      try { processarAusencias_(); feito.push('ausencias'); } catch (x) { registrarLog('ERRO envio imediato ausências', String(x)); }
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  return saida({ ok: true, feito: feito });
+}
+
+/** Guarda na aba Config o endereço do app da web, para o servidor chamar na hora. */
+function ligarEnvioImediato() {
+  var url = '';
+  try { url = ScriptApp.getService().getUrl() || ''; } catch (e) {}
+  if (!url) {
+    alertaSeguro_('Primeiro implante como App da Web: Implantar → Nova implantação → tipo "App da Web" → Executar como: eu (conta da casa) → Quem pode acessar: qualquer pessoa. Depois rode de novo.');
+    return;
+  }
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var aba = ss.getSheetByName('Config') || ss.insertSheet('Config');
+  var linhas = aba.getDataRange().getValues();
+  var achou = false;
+  for (var i = 0; i < linhas.length; i++) {
+    if (String(linhas[i][0]).trim() === 'webhookScript') { aba.getRange(i + 1, 2).setValue(url); achou = true; }
+  }
+  if (!achou) aba.appendRow(['webhookScript', url]);
+  segredoPush_();
+  alertaSeguro_('✅ Envio imediato ligado. Confirmação de pagamento, comprovante e escala atualizada saem na hora (o gatilho de 5 min continua como garantia).');
 }

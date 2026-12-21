@@ -176,7 +176,7 @@ export function AusenciaSheet({ visible, onClose, editar = null }) {
           </View>
         )}
         <AppText variant="caption" color="textSubtle" style={{ marginBottom: spacing.md }}>
-          Quem passa 3 dias ou mais da semana em casa faz a própria tarefa. Com 5 dias ou mais fora, as tarefas essenciais e de higiene vão para um suplente e as que podem esperar ficam pausadas. Em até 5 minutos todos recebem a escala nova por e-mail.
+          Quem passa 3 dias ou mais da semana em casa faz a própria tarefa. Com 5 dias ou mais fora, as tarefas essenciais e de higiene vão para um suplente e as que podem esperar ficam pausadas. Em instantes todos recebem a escala nova por e-mail.
         </AppText>
       </View>
     </BottomSheet>
@@ -235,7 +235,7 @@ export function AusenciasCard({ style }) {
               </View>
             </View>
             <View style={{ marginTop: spacing.sm, marginLeft: 40 + spacing.md }}>
-              {!a.aplicada && <AppText variant="caption" color="textSubtle">Definindo os suplentes… a escala nova sai em até 5 minutos.</AppText>}
+              {!a.aplicada && <AppText variant="caption" color="textSubtle">Definindo os suplentes… a escala nova sai em instantes.</AppText>}
               {a.aplicada && !a.coberturas.length && <AppText variant="caption" color="textSubtle">Nenhuma tarefa precisou de suplente.</AppText>}
               {a.aplicada && a.coberturas.map((c) => (
                 <View key={c.semana + c.tarefa} style={[styles.row, { justifyContent: 'space-between', paddingVertical: 3 }]}>

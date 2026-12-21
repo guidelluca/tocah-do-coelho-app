@@ -1317,6 +1317,7 @@ const getActions = {
     await exigirSegredoScript(query.segredo);
     const r = await recibos.confirmarPix({ morador: query.morador, valor: query.valor, pagoEm: query.pagoEm, origem: query.origem });
     bump('finance');
+    chamarScriptAgora('recibos');
     return r;
   },
 
@@ -1458,7 +1459,9 @@ const getActions = {
 
   async getConfig() {
     const titles = await getSpreadsheetTitles();
-    return { ok: true, exists: titles.includes(CONFIG_SHEET), config: await readConfig() };
+    // nunca expõe segredos (segredo do Apps Script, endereço do envio imediato, hashes de PIN)
+    const config = Object.fromEntries(Object.entries(await readConfig()).filter(([k]) => !/segredo|webhook|pinhash|hash|token|senha|secret/i.test(k)));
+    return { ok: true, exists: titles.includes(CONFIG_SHEET), config };
   },
 
   async getSettledHistory() {
@@ -1591,7 +1594,8 @@ const postActions = {
     await appendRow(`${AUSENCIAS_SHEET}!A:H`, [id, morador, `'${saida}`, `'${volta}`, quem === 'admin' ? 'registrada pelo admin no app' : 'registrada no app', registradaEm, 'ATIVA', '']);
     if (quem === 'admin') await adminLog('registrar ausência', `${morador} · ${saida} a ${volta}`);
     bump('ausencias');
-    return { ok: true, id, message: 'Ausência registrada. Em até 5 minutos a escala nova sai por e-mail para todos.' };
+    chamarScriptAgora('ausencias');
+    return { ok: true, id, message: 'Ausência registrada. A escala nova sai por e-mail para todos.' };
   },
 
   /** Muda a volta, marca que já voltou ou cancela uma ausência. */
@@ -1632,6 +1636,7 @@ const postActions = {
       message = acao === 'voltou' ? 'Bem-vindo de volta! A escala é atualizada em até 5 minutos.' : 'Volta alterada. A escala nova sai por e-mail em até 5 minutos.';
     }
     await writeCells(AUSENCIAS_SHEET, updates);
+    chamarScriptAgora('ausencias');
     if (await ehAdmin(body)) await adminLog('alterar ausência', `${aus.morador} · ${acao}${body.volta ? ` · ${body.volta}` : ''}`);
     bump('ausencias');
     return { ok: true, message };
@@ -1929,6 +1934,7 @@ const postActions = {
     const admin = await requireAdmin(body);
     const r = await recibos.emitir({ morador: body.morador, valor: body.valor, pagoEm: body.pagoEm, forma: body.forma, obs: body.obs, admin });
     bump('finance');
+    chamarScriptAgora('recibos');
     return r;
   },
 
@@ -1941,7 +1947,9 @@ const postActions = {
 
   async reenviarRecibo(body) {
     await requireAdmin(body);
-    return recibos.reenviar({ numero: body.numero });
+    const r = await recibos.reenviar({ numero: body.numero });
+    chamarScriptAgora('recibos');
+    return r;
   },
 
   /** Admin pagou a imobiliária: comprovante geral da casa (com caixinha e aluguéis de todos) por e-mail para todos. */
@@ -1950,6 +1958,7 @@ const postActions = {
     const r = await recibos.emitirComprovante({ imobiliaria: body.imobiliaria, valor: body.valor, pagoEm: body.pagoEm, forma: body.forma, caixinha: body.caixinha, lancarCaixinha: body.lancarCaixinha !== false, obs: body.obs, admin });
     bump('finance');
     bump('caixinha');
+    chamarScriptAgora('comprovantes');
     return r;
   },
 
@@ -1962,7 +1971,9 @@ const postActions = {
 
   async reenviarComprovanteCasa(body) {
     await requireAdmin(body);
-    return recibos.reenviarComprovante({ numero: body.numero });
+    const r = await recibos.reenviarComprovante({ numero: body.numero });
+    chamarScriptAgora('comprovantes');
+    return r;
   },
 
   async marcarAluguelPago(body) {
@@ -2655,6 +2666,28 @@ async function readFinanceHistory(activeSheet, n = 11) {
 }
 
 /** Ações que só o Apps Script pode chamar: confere o segredo da aba Config. */
+/**
+ * Envio imediato: avisa o Apps Script (web app da conta da casa, endereço na Config "webhookScript")
+ * para mandar o e-mail na hora. Se não estiver ligado ou falhar, o gatilho de 5 minutos manda depois.
+ */
+function chamarScriptAgora(acao) {
+  setTimeout(async () => {
+    try {
+      const config = await readConfig().catch(() => ({}));
+      const url = String(config.webhookScript || '').trim();
+      if (!/^https:\/\/script\.google\.com\//.test(url)) return;
+      const segredo = await push.segredoScript();
+      if (!segredo) return;
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 60000);
+      await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ segredo, acao }), redirect: 'follow', signal: ctrl.signal }).catch(() => {});
+      clearTimeout(t);
+    } catch {
+      /* o gatilho de 5 minutos cobre */
+    }
+  }, 10);
+}
+
 async function exigirSegredoScript(recebido) {
   let segredo = await push.segredoScript();
   if (!segredo || !safeEqual(String(recebido || ''), segredo)) segredo = await push.segredoScript({ fresh: true });

@@ -2,9 +2,9 @@
  * LEITOR DE PIX DO NUBANK — roda na SUA conta pessoal (onde chegam os e-mails do Nubank).
  *
  * É um projeto separado do Apps Script (script.google.com → Novo projeto), não precisa encaminhar e-mail.
- * A cada 5 min ele lê "Recebemos sua transferência via Pix", identifica o morador pelo valor exato do mês
+ * A cada 1 min ele lê "Recebemos sua transferência via Pix", identifica o morador pelo valor exato do mês
  * e confirma no servidor do app. O recibo e o e-mail de confirmação para o morador saem da CONTA DA CASA
- * (a automação dela manda em até 5 min). Ele não envia e-mail para ninguém além de você.
+ * (com o envio imediato ligado, na hora; senão em até 5 min). Ele não envia e-mail para ninguém além de você.
  *
  * Instalação: cole este arquivo, rode "instalarLeitorPix" uma vez e aceite as permissões.
  * Ele lê a aba Config da planilha da casa (segredo e regras) — sua conta precisa ter acesso à planilha.
@@ -85,10 +85,10 @@ function lerPixNubank(simular) {
   return res;
 }
 
-/** Rode uma vez: liga a leitura a cada 5 minutos. */
+/** Rode uma vez: liga a leitura a cada 1 minuto (o e-mail de confirmação sai logo depois). */
 function instalarLeitorPix() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'lerPixNubank') ScriptApp.deleteTrigger(t); });
-  ScriptApp.newTrigger('lerPixNubank').timeBased().everyMinutes(5).create();
+  ScriptApp.newTrigger('lerPixNubank').timeBased().everyMinutes(1).create();
   // Marca os e-mails antigos como lidos (não confirma Pix de antes da instalação).
   var props = PropertiesService.getScriptProperties();
   var lidos = {};
