@@ -41,7 +41,7 @@ function lerData(txt) {
 
 /** Campo de data: no navegador usa o calendário nativo; no celular, texto DD/MM/AAAA. */
 function CampoData({ label, value, onChange, min }) {
-  const { colors, radius, spacing } = useTheme();
+  const { colors, radius, spacing, typography } = useTheme();
   const [texto, setTexto] = useState(value ? `${br(value)}/${value.slice(0, 4)}` : '');
   useEffect(() => {
     if (value) setTexto(`${br(value)}/${value.slice(0, 4)}`);
@@ -56,8 +56,11 @@ function CampoData({ label, value, onChange, min }) {
           min: min || undefined,
           onChange: (e) => onChange(e.target.value),
           style: {
-            height: 48, padding: '0 12px', fontSize: 16, fontFamily: 'inherit', color: colors.text, backgroundColor: colors.surface,
-            border: `1px solid ${colors.borderStrong}`, borderRadius: radius.md, outline: 'none', boxSizing: 'border-box', width: '100%',
+            display: 'block', height: 48, lineHeight: '48px', padding: '0 14px', margin: 0, fontSize: 16, fontWeight: 600,
+            fontFamily: typography.body?.fontFamily || '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+            textAlign: 'left', color: colors.text, backgroundColor: colors.surface, colorScheme: 'dark light',
+            border: `1px solid ${colors.borderStrong}`, borderRadius: radius.md, outline: 'none', boxSizing: 'border-box',
+            width: '100%', maxWidth: '100%', minWidth: 0, WebkitAppearance: 'none', appearance: 'none',
           },
         })}
       </View>
