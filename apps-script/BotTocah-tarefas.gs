@@ -2436,6 +2436,56 @@ function htmlEmailSobrio_(html) {
       .replace(/border-radius:\s*(999px|(1[0-9]|2[0-9]|3[0-9])px)/g, 'border-radius:2px');
 }
 
+/**
+ * Modo noturno.
+ * Gmail no iPhone inverte as cores sozinho e ignora CSS de modo escuro: as faixas escuras e os botões viram
+ * "imagem de fundo" (que ele não inverte) e o texto claro em cima delas passa pelo truque de mix-blend-mode,
+ * que devolve a cor original. No Mail do iPhone (que respeita CSS), há uma versão escura própria.
+ */
+var EMAIL_FUNDOS_ESCUROS = ['#241336', '#6A1B9A', '#3A2650', '#A77DC6'];
+var EMAIL_TEXTOS_CLAROS = ['#FFFFFF', '#FFF', '#B9A9CC', '#CBBFD8', '#D9C6FA'];
+
+function emailModoEscuro_(html) {
+  html = String(html || '');
+  if (html.indexOf('gm-scr') !== -1) return html; // já tratado
+  // 1) fundos escuros: repete a cor como imagem (o Gmail não inverte imagem de fundo)
+  html = html.replace(/style="([^"]*)"/g, function (m, st) {
+    if (/background-image/i.test(st)) return m;
+    var bg = st.match(/background-color:\s*(#[0-9a-f]{3,6})/i);
+    if (!bg || EMAIL_FUNDOS_ESCUROS.indexOf(bg[1].toUpperCase()) === -1) return m;
+    return 'style="' + st.replace(/;?\s*$/, '') + ';background-image:linear-gradient(' + bg[1] + ',' + bg[1] + ');"';
+  });
+  // 2) texto claro (sobre fundo escuro): mantém a cor no Gmail com mix-blend-mode
+  html = html.replace(/<(div|td|span|a)(\s[^>]*?style="([^"]*)"[^>]*)>([^<]+)<\/\1>/g, function (m, tag, attrs, st, txt) {
+    var cor = st.match(/(?:^|;)\s*color:\s*(#[0-9a-f]{3,6})/i);
+    if (!cor || EMAIL_TEXTOS_CLAROS.indexOf(cor[1].toUpperCase()) === -1 || !txt.trim()) return m;
+    return '<' + tag + attrs + '><span class="gm-scr"><span class="gm-dif">' + txt + '</span></span></' + tag + '>';
+  });
+  var css = '<style>' +
+    ':root{color-scheme:light dark;supported-color-schemes:light dark;}' +
+    'u + .body .gm-scr{background:#000;mix-blend-mode:screen;}' +
+    'u + .body .gm-dif{background:#000;mix-blend-mode:difference;}' +
+    '@media (prefers-color-scheme: dark){' +
+    '.body,[style*="background-color:#EFEEF2"],[style*="background-color:#efeef2"],[style*="background-color:#efefef"],[style*="background-color:#f2f1f4"],[style*="background-color:#F6F4FA"]{background-color:#121016!important;}' +
+    '[style*="background-color:#FFFFFF"],[style*="background-color:#ffffff"]{background-color:#1c1a22!important;}' +
+    '[style*="background-color:#F7F6F9"],[style*="background-color:#faf9fb"],[style*="background-color:#fafafa"],[style*="background-color:#f6f6f6"],[style*="background-color:#F5F0F9"],[style*="background-color:#f5f0f9"],' +
+    '[style*="background-color:#FAF6EE"],[style*="background-color:#FBF1F2"],[style*="background-color:#F0F6F2"],[style*="background-color:#fbf6ea"]{background-color:#27232e!important;}' +
+    '[style*="color:#1F1D24"],[style*="color:#1f1d24"],[style*="color:#1a1a1a"],[style*="color:#1f1f1f"],[style*="color:#1C1A26"]{color:#f1eff5!important;}' +
+    '[style*="color:#6E6A78"],[style*="color:#6e6a78"],[style*="color:#666666"],[style*="color:#777777"],[style*="color:#9A96A3"],[style*="color:#9a96a3"],[style*="color:#a19dab"],[style*="color:#6b6b6b"]{color:#b9b4c4!important;}' +
+    '[style*=";color:#6A1B9A"],[style*=";color:#6a1b9a"],[style*=";color:#4B1A6E"],[style*="color:#3b2a7a"]{color:#cfaef2!important;}' +
+    '[style*="#E7E4EC"],[style*="#e7e4ec"],[style*="#e6e3ea"],[style*="#dddddd"],[style*="#d6d6d6"],[style*="#e3e3e3"]{border-color:#3a3644!important;}' +
+    '}</style>';
+  if (/<head[^>]*>/i.test(html)) {
+    html = html.replace(/<meta name="color-scheme"[^>]*>/i, '').replace(/<meta name="supported-color-schemes"[^>]*>/i, '');
+    html = html.replace(/<head([^>]*)>/i, '<head$1><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">' + css);
+    html = html.replace(/<body(?![^>]*class=)([^>]*)>/i, '<body class="body"$1>');
+  } else {
+    html = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">' + css +
+      '</head><body class="body" style="margin:0;padding:0;">' + html + '</body></html>';
+  }
+  return html;
+}
+
 function enviarEmail_(opts) {
   // Remetente: só a conta da casa manda e-mail para os moradores. Rodando em outra conta (ex.: a pessoal),
   // só deixa passar teste para você mesmo; o resto fica pendente e sai quando a conta da casa rodar.
@@ -2452,7 +2502,7 @@ function enviarEmail_(opts) {
   }
   if (casa) opts.replyTo = casa; // respostas vão para a casa, nunca para um e-mail pessoal
   opts.subject = textoSemEmoji_(opts.subject);
-  if (opts.htmlBody) opts.htmlBody = htmlEmailSobrio_(opts.htmlBody);
+  if (opts.htmlBody) opts.htmlBody = emailModoEscuro_(htmlEmailSobrio_(opts.htmlBody));
   var restantes = MailApp.getRemainingDailyQuota();
   var destinatarios = String([opts.to, opts.cc, opts.bcc].filter(Boolean).join(',')).split(',').filter(function (x) { return x.trim(); }).length || 1;
   if (restantes < destinatarios) {
