@@ -3945,79 +3945,96 @@ function linhasEscalaAtualizada_(offsetSemana, mudancas) {
   }).sort(function (x, y) { return (y.mudou - x.mudou) || (x.nivel - y.nivel); });
 }
 
-/** E-mail único para todos: a escala nova e o motivo da alteração. */
+/** E-mail único para todos: a escala nova e o motivo da alteração (no visual dos e-mails das tarefas). */
 function enviarEmailEscalaAtualizada_(r) {
   var aus = r.aus;
-  var T = EMAIL_T;
+  var C = TOCAH_COR;
+  var ff = htmlEmailFontStack();
   var nome = nomeCurto_(aus.morador);
   var periodo = dataBr_(aus.saida) + ' a ' + dataBr_(aus.volta);
-  var titulo, sub;
+  var motivo, detalhe;
   if (aus.status !== 'ATIVA') {
-    titulo = 'Ausência de ' + nome + ' cancelada';
-    sub = 'A escala volta ao rodízio normal.';
+    motivo = 'Ausência de ' + nome + ' cancelada';
+    detalhe = 'A escala volta ao rodízio normal.';
   } else if (r.reajuste) {
-    titulo = 'Suplente trocado · ausência de ' + nome + ' (' + periodo + ')';
-    sub = 'O suplente anterior também vai estar fora nessa semana.';
+    motivo = 'Suplente trocado · ausência de ' + nome + ' (' + periodo + ')';
+    detalhe = 'O suplente anterior também vai estar fora nessa semana.';
   } else if (r.primeira) {
-    titulo = 'Ausência de ' + nome + ' · ' + periodo;
-    sub = (aus.motivo || 'Ausência') + ' · registrada em ' + Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy');
+    motivo = 'Ausência de ' + nome + ' · ' + periodo;
+    detalhe = (aus.motivo || 'Ausência') + ' · volta em ' + dataBr_(aus.volta);
   } else {
-    titulo = 'Ausência de ' + nome + ' alterada · agora ' + periodo;
-    sub = (aus.motivo || 'Ausência') + ' · alterada em ' + Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy');
+    motivo = 'Ausência de ' + nome + ' alterada · agora ' + periodo;
+    detalhe = (aus.motivo || 'Ausência') + ' · volta em ' + dataBr_(aus.volta);
   }
-  var tag = function (t, c) { return '<span style="font-size:10.5px;font-weight:bold;letter-spacing:.6px;color:' + c + '">' + t + '</span>'; };
-  var semanas = {};
   var assin = function (lista, chave) {
     return lista.filter(function (s) { return s.semana === chave; }).map(function (s) { return s.tarefa + '>' + s.suplente; }).sort().join(';');
   };
+  var semanas = {};
   r.novas.concat(r.antigas).forEach(function (s) {
     // na primeira vez mostra todas as semanas; nas alterações, só as que mudaram
     if (r.primeira || assin(r.novas, s.semana) !== assin(r.antigas, s.semana)) semanas[s.semana] = true;
   });
   if (!Object.keys(semanas).length) return;
+
+  var nivelPill = function (n) {
+    return n === 1 ? htmlEmailPill_('Essencial', C.dangerSoft, C.onDangerSoft)
+      : n === 2 ? htmlEmailPill_('Higiene', C.warningSoft, C.onWarningSoft)
+      : htmlEmailPill_('Pode esperar', C.surfaceAlt, C.textMuted);
+  };
   var blocos = Object.keys(semanas).sort().map(function (chave) {
-    var off = offsetDaData_(chave);
     var mud = r.novas.filter(function (s) { return s.semana === chave; });
-    var linhas = linhasEscalaAtualizada_(off, mud);
-    var fim = somaDias_(chave, 6);
-    return emailSecao_('Semana ' + dataBr_(chave) + ' a ' + dataBr_(fim)) +
-      '<table role="presentation" style="width:100%;border-collapse:collapse"><tr><td style="padding:10px 0 6px;font-size:11px;color:' + T.sub + ';letter-spacing:.8px">TAREFA</td><td style="padding:10px 0 6px;font-size:11px;color:' + T.sub + ';letter-spacing:.8px;text-align:right">RESPONSÁVEL</td></tr>' +
-      linhas.map(function (l) {
-        var resp = l.mudou
-          ? '<s style="color:' + T.sub + '">' + l.nome + '</s> → <b>' + (l.suplente || 'pausada até a volta') + '</b> ' + tag('ALTERADO', T.alerta)
-          : l.nome;
-        var bg = l.mudou ? 'background:#fbf6ea;' : '';
-        var pad = l.mudou ? 6 : 0;
-        return '<tr style="' + bg + '"><td style="padding:9px 8px 9px ' + pad + 'px;border-top:1px solid ' + T.fio + ';font-size:13px">' + nomeBonitoTarefa_(l.area) +
-          '<div style="font-size:11px;color:' + T.sub + '">nível ' + l.nivel + ' · ' + NIVEL_NOME[l.nivel] + '</div></td>' +
-          '<td style="padding:9px ' + pad + 'px 9px 0;border-top:1px solid ' + T.fio + ';font-size:13px;text-align:right">' + resp + '</td></tr>';
-      }).join('') + '</table>';
+    var linhas = linhasEscalaAtualizada_(offsetDaData_(chave), mud);
+    var itens = linhas.map(function (l, k) {
+      var resp = l.mudou ? (l.suplente || '') : l.nome;
+      var av = resp ? htmlEmailAvatar_(resp, 36) : '<div style="width:36px;height:36px;border-radius:50%;background-color:' + C.surfaceAlt + ';text-align:center;line-height:36px;font-size:16px;">⏸️</div>';
+      var quem = l.mudou
+        ? (l.suplente
+          ? '<span style="color:' + C.textSubtle + ';text-decoration:line-through;">' + nomeCurto_(l.nome) + '</span> → <b style="color:' + C.text + ';">' + nomeCurto_(l.suplente) + '</b>'
+          : '<span style="color:' + C.textSubtle + ';text-decoration:line-through;">' + nomeCurto_(l.nome) + '</span> → <b style="color:' + C.text + ';">pausada até a volta</b>')
+        : nomeCurto_(l.nome);
+      return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;' +
+        (l.mudou ? 'background-color:' + C.warningSoft + ';border-radius:14px;' : '') + (k ? 'margin-top:6px;' : '') + '"><tr>' +
+        '<td width="48" valign="middle" style="width:48px;padding:8px 0 8px ' + (l.mudou ? 10 : 0) + 'px;">' + av + '</td>' +
+        '<td valign="middle" style="padding:8px 0;font-family:' + ff + ';">' +
+        '<div style="font-size:15px;font-weight:900;color:' + C.text + ';">' + nomeBonitoTarefa_(l.area) + '</div>' +
+        '<div style="margin-top:2px;font-size:13px;font-weight:700;color:' + C.textMuted + ';">' + quem + '</div></td>' +
+        '<td align="right" valign="middle" style="padding:8px ' + (l.mudou ? 8 : 0) + 'px 2px 0;">' +
+        (l.mudou ? htmlEmailPill_('🔄 Mudou', C.primarySoft, C.onPrimarySoft) : nivelPill(l.nivel)) + '</td></tr></table>\n';
+    }).join('');
+    var titulo = '<div style="font-size:12px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:' + C.textSubtle + ';margin-bottom:8px;">Escala da semana</div>';
+    return '<tr><td>' + htmlEmailChipPeriodo(dataBr_(chave) + ' até ' + dataBr_(somaDias_(chave, 6))) + htmlEmailCard_(titulo + itens) + '</td></tr>\n';
   }).join('');
-  if (aus.status !== 'ATIVA' || !r.novas.length) {
-    blocos += '<p style="margin:14px 0;font-size:13.5px">As semanas acima voltam ao rodízio normal: cada um faz a própria tarefa.</p>';
-  }
+
   var notas = r.semFazer.map(function (x) {
-    return 'Semana ' + dataBr_(chaveSemana_(x.offset)) + ' a ' + dataBr_(somaDias_(chaveSemana_(x.offset), 6)) + ': fora ' + x.dias + ' dia' + (x.dias === 1 ? '' : 's') + ', ' + nome + ' faz a tarefa normalmente.';
+    var ch = chaveSemana_(x.offset);
+    return 'Semana ' + dataBr_(ch) + ' a ' + dataBr_(somaDias_(ch, 6)) + ': ' + nome + ' fica fora só ' + x.dias + ' dia' + (x.dias === 1 ? '' : 's') + ' e faz a tarefa normalmente.';
   });
-  var conteudo = emailTitulo_('Escala atualizada', 'A escala de tarefas foi alterada. Confira abaixo o que mudou.') +
-    '<table role="presentation" style="width:100%;border-collapse:collapse;border:1px solid ' + T.fio + ';background:#fafafa"><tr><td style="padding:14px 16px">' +
-    '<div style="font-size:11px;letter-spacing:1px;color:' + T.sub + ';text-transform:uppercase">Motivo da alteração</div>' +
-    '<div style="font-size:17px;font-weight:bold;margin-top:3px">' + escRecibo_(titulo) + '</div>' +
-    '<div style="font-size:12px;color:' + T.sub + ';margin-top:2px">' + escRecibo_(sub) + '</div></td></tr></table>' +
+  var caixaMotivo =
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px;border-collapse:separate;border-radius:18px;background-color:' + C.primarySoft + ';">' +
+    '<tr><td style="padding:14px 16px;font-family:' + ff + ';">' +
+    '<div style="font-size:11px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:' + C.onPrimarySoft + ';">✈️ Motivo da alteração</div>' +
+    '<div style="margin-top:4px;font-size:17px;font-weight:900;line-height:1.3;color:' + C.text + ';">' + motivo + '</div>' +
+    '<div style="margin-top:2px;font-size:13px;font-weight:700;color:' + C.textMuted + ';">' + detalhe + '</div></td></tr></table>\n';
+  var regras =
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px;border-collapse:separate;border-radius:18px;background-color:' + C.warningSoft + ';">' +
+    '<tr><td style="padding:14px 16px;font-family:' + ff + ';font-size:13px;font-weight:600;line-height:1.55;color:' + C.onWarningSoft + ';">' +
+    (notas.length ? notas.join('<br>') + '<br><br>' : '') +
+    '🔁 <b style="font-weight:800;">Suplência:</b> quem entra no lugar foi escolhido pela fila (quem cobriu menos nas últimas 8 semanas) e faz a tarefa normalmente, com foto no app, avaliação e multa. ' +
+    'Tarefas que podem esperar ficam pausadas até a volta.</td></tr></table>\n';
+  var html =
+    htmlEmailDocOpen(motivo) +
+    htmlEmailHeroRoxo('República Tocah do Coelho', '✈️ Escala atualizada', false, 'Escala atualizada') +
+    htmlEmailCorpoAbre() +
+    '<tr><td>' + caixaMotivo + htmlEmailLead('A escala de tarefas mudou. Confira quem faz o quê:') + '</td></tr>\n' +
     blocos +
-    '<div style="font-size:11.5px;color:' + T.sub + ';margin-top:10px;line-height:1.55">' +
-    (notas.length ? notas.join('<br>') + '<br>' : '') +
-    'Suplentes definidos pela fila de suplência (quem cobriu menos nas últimas 8 semanas). Quem foi escalado faz a tarefa normalmente, com foto, avaliação e multa. Tarefas de nível 3 ficam pausadas até a volta.</div>' +
-    '<div style="margin:18px 0 4px"><a href="' + APP_URL + '" style="display:inline-block;padding:11px 20px;font-size:13px;font-weight:bold;background:' + T.faixa + ';color:#ffffff;text-decoration:none">Ver escala no app</a></div>' +
-    '<div style="margin:24px 0 18px;font-size:13px;color:' + T.sub + '">Emitido por<br><span style="color:' + T.tinta + ';font-weight:bold;font-size:14px">' +
-    escRecibo_(configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO)) + '</span><br>Administrador da casa · República Tocah do Coelho</div>';
-  var imgs = {};
-  var html = emailInstitucional_({ tipo: 'Escala de tarefas', conteudo: conteudo }, imgs)
-      .replace('do controle financeiro', 'do controle de tarefas')
-      .replace('Documento de controle interno, sem valor fiscal. ', '');
+    (aus.status !== 'ATIVA' || !r.novas.length ? '<tr><td>' + htmlEmailLead('Essas semanas voltam ao rodízio normal: cada um faz a própria tarefa.') + '</td></tr>\n' : '') +
+    '<tr><td>' + regras + '</td></tr>\n' +
+    htmlEmailCorpoFecha() +
+    htmlEmailRodape() +
+    htmlEmailDocClose();
   var para = getListaMoradores(true).map(function (m) { return m.email; }).filter(Boolean).join(',');
-  var assunto = 'Escala atualizada · ' + (aus.status !== 'ATIVA' ? 'ausência de ' + nome + ' cancelada' : 'ausência de ' + nome + ' (' + periodo + ')');
-  enviarEmail_({ to: para, subject: assunto, htmlBody: html, inlineImages: imgs, name: 'República Tocah do Coelho', push: { abrir: 'Tarefas' } });
+  var assunto = '✈️ Escala Tocah · atualizada · ' + (aus.status !== 'ATIVA' ? 'ausência de ' + nome + ' cancelada' : 'ausência de ' + nome + ' (' + periodo + ')');
+  enviarEmail_({ to: para, subject: assunto, htmlBody: html, push: { abrir: 'Tarefas' } });
   registrarLog('Escala atualizada', assunto);
 }
 
