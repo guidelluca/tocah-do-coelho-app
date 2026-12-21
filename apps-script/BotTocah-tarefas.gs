@@ -132,7 +132,14 @@ function abrirMenuBotTarefas() {
       .addItem('Pix automático: simular com os e-mails do banco', 'testePixAutomatico')
       .addItem('Pix automático: verificar agora', 'verificarPixAgora');
 
+  var ausenciasMenu = ui.createMenu('✈️ Ausências e suplentes')
+      .addItem('Registrar ausência', 'abrirRegistroAusencia')
+      .addItem('Encerrar ou cancelar ausência', 'abrirEncerrarAusencia')
+      .addItem('Aplicar mudanças feitas na aba Ausencias', 'processarAusenciasComAviso')
+      .addItem('Ver fila de suplência', 'mostrarFilaSuplencia');
+
   ui.createMenu('Bot Tarefas')
+      .addSubMenu(ausenciasMenu)
       .addSubMenu(recibosMenu)
       .addSubMenu(testesPush)
       .addSubMenu(escala)
@@ -413,7 +420,8 @@ function getAtribuicoesLegado_(offsetSemana) {
   return out;
 }
 
-function getAtribuicoesSemana(offsetSemana) {
+/** Escala do rodízio SEM as ausências (a versão com suplentes é getAtribuicoesSemana, no fim do arquivo). */
+function getAtribuicoesSemanaBase_(offsetSemana) {
   if (offsetSemana === undefined) offsetSemana = 0;
   var segunda = segundaDaSemana_(offsetSemana);
   var tarefas = getTarefasBase();
@@ -444,7 +452,8 @@ function getAtribuicoesSemana(offsetSemana) {
   return atribuicoes;
 }
 
-function getBanheiraoSemana(offsetSemana) {
+/** Banheirão do rodízio SEM as ausências (a versão com suplentes é getBanheiraoSemana). */
+function getBanheiraoSemanaBase_(offsetSemana) {
   if (offsetSemana === undefined) offsetSemana = 0;
   const moradores = getListaMoradores(true);
   var semanas = semanasDesde_(BANHEIRAO_ANCORA_MS, offsetSemana);
@@ -975,6 +984,11 @@ function publicarEscalaParaApp() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const aba = ss.getSheetByName(ABA_ESCALA_APP) || ss.insertSheet(ABA_ESCALA_APP);
 
+  try {
+    processarAusencias_({ semPublicar: true }); // aplica ausências novas ou alteradas antes de publicar
+  } catch (e) {
+    registrarLog('ERRO ausências', String(e));
+  }
   const atribuicoes = getAtribuicoesSemana(0);
   const banheirao = getBanheiraoSemana(0);
   const tarefaBanheirao = getTarefaBanheirao();
@@ -3575,4 +3589,529 @@ function testeTodasNotificacoes() {
   manterServidorAcordado_(); // acorda o servidor antes da sequência
   var lista = [].concat(formatosPushFinancas_(), formatosPushAluguel_(), formatosPushTarefas_(), formatosPushCasa_());
   avisoTestePush_(mandarTestesPush_('Todos os formatos', lista));
+}
+
+
+/* =====================================================================
+ * AUSÊNCIAS E SUPLÊNCIA
+ *
+ * Quem vai ficar fora é registrado no menu "✈️ Ausências e suplentes" (ou direto na aba Ausencias).
+ * Para cada semana em que a pessoa fica fora 4 dias ou mais:
+ *   • tarefas de nível 1 e 2 vão para um suplente, escolhido pela fila (obrigatório, sem aceite);
+ *   • tarefas de nível 3 ficam pausadas até a volta (numa ausência longa, de 31 dias ou mais, também ganham suplente).
+ * Fila justa: quem cobriu menos peso nas últimas 8 semanas; no empate, quem foi escalado há mais tempo;
+ * ninguém com 2 tarefas na semana; no máximo 1 suplência a cada 3 semanas por pessoa (só quebra se não houver mais ninguém).
+ * O resultado fica na aba Suplencias e entra em getAtribuicoesSemana/getBanheiraoSemana, então e-mails, lembretes,
+ * app, entrega, avaliação e multa já usam o suplente. A cada mudança sai um e-mail "Escala atualizada" para todos.
+ * ===================================================================== */
+
+var ABA_AUSENCIAS = 'Ausencias';
+var ABA_SUPLENCIAS = 'Suplencias';
+var AUSENCIAS_CAB = ['id', 'morador', 'saida', 'volta', 'motivo', 'registradaEm', 'status', 'aplicadaComo'];
+var SUPLENCIAS_CAB = ['semana', 'tarefa', 'titular', 'suplente', 'nivel', 'peso', 'ausenciaId', 'criadaEm'];
+var SUPLENCIA_DIAS_MIN = 4;          // fora 4+ dias da semana (seg a dom) → precisa de suplente
+var SUPLENCIA_LONGA_DIAS = 31;       // ausência longa: nível 3 também ganha suplente
+var SUPLENCIA_JANELA_SEMANAS = 8;    // justiça: olha as últimas 8 semanas
+var SUPLENCIA_INTERVALO_SEMANAS = 3; // no máximo 1 suplência a cada 3 semanas por pessoa
+/** Prioridade e peso por tarefa (trecho do nome da área). */
+var TAREFA_PRIORIDADE = [
+  { trecho: 'QUINTAL', nivel: 1, peso: 1.0 },
+  { trecho: 'LIXO', nivel: 1, peso: 1.0 },
+  { trecho: 'COZINHA', nivel: 2, peso: 1.5 },
+  { trecho: 'BANHEIR', nivel: 2, peso: 1.5 },
+  { trecho: 'LAVANDERIA', nivel: 3, peso: 1.0 },
+  { trecho: 'SALA', nivel: 3, peso: 1.0 },
+];
+var NIVEL_NOME = { 1: 'essencial', 2: 'higiene', 3: 'pode esperar' };
+
+var cacheSuplencias_ = null;
+var cacheAusencias_ = null;
+
+function prioridadeTarefa_(area) {
+  var a = normNome_(area);
+  for (var i = 0; i < TAREFA_PRIORIDADE.length; i++) if (a.indexOf(TAREFA_PRIORIDADE[i].trecho) !== -1) return TAREFA_PRIORIDADE[i];
+  return { trecho: a, nivel: 2, peso: 1.0 };
+}
+
+/** Chave da semana (segunda, AAAA-MM-DD). */
+function chaveSemana_(offsetSemana) {
+  return Utilities.formatDate(new Date(segundaDaSemana_(offsetSemana || 0) + 12 * 3600000), 'America/Sao_Paulo', 'yyyy-MM-dd');
+}
+
+/** AAAA-MM-DD de uma data (ou do valor da planilha, que pode vir como Date). */
+function ymd_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, 'America/Sao_Paulo', 'yyyy-MM-dd');
+  var t = String(v || '').trim();
+  var m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? m[0] : '';
+}
+
+function msDia_(ymd) { return Date.parse(ymd + 'T12:00:00-03:00'); }
+function somaDias_(ymd, n) { return Utilities.formatDate(new Date(msDia_(ymd) + n * 86400000), 'America/Sao_Paulo', 'yyyy-MM-dd'); }
+function dataBr_(ymd) { return ymd ? ymd.slice(8, 10) + '/' + ymd.slice(5, 7) : ''; }
+
+/** Offset (em semanas, a partir da semana atual) da semana que contém a data. */
+function offsetDaData_(ymd) {
+  return Math.floor((msDia_(ymd) - segundaDaSemana_(0)) / (7 * 86400000));
+}
+
+function abaComCabecalho_(nome, cab) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var aba = ss.getSheetByName(nome);
+  if (!aba) {
+    aba = ss.insertSheet(nome);
+    aba.getRange(1, 1, 1, cab.length).setValues([cab]).setFontWeight('bold');
+    aba.setFrozenRows(1);
+  }
+  return aba;
+}
+
+function lerAusencias_() {
+  if (cacheAusencias_) return cacheAusencias_;
+  var aba = abaComCabecalho_(ABA_AUSENCIAS, AUSENCIAS_CAB);
+  var n = aba.getLastRow() - 1;
+  var vals = n > 0 ? aba.getRange(2, 1, n, AUSENCIAS_CAB.length).getValues() : [];
+  cacheAusencias_ = vals.map(function (r, i) {
+    return {
+      linha: i + 2, id: String(r[0] || '').trim(), morador: normNome_(r[1]), saida: ymd_(r[2]), volta: ymd_(r[3]),
+      motivo: String(r[4] || '').trim(), registradaEm: r[5], status: normNome_(r[6]) || 'ATIVA', aplicadaComo: String(r[7] || ''),
+    };
+  }).filter(function (a) { return a.morador && a.saida; });
+  return cacheAusencias_;
+}
+
+function lerSuplencias_() {
+  if (cacheSuplencias_) return cacheSuplencias_;
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var aba = ss.getSheetByName(ABA_SUPLENCIAS);
+  var n = aba ? aba.getLastRow() - 1 : 0;
+  var vals = n > 0 ? aba.getRange(2, 1, n, SUPLENCIAS_CAB.length).getValues() : [];
+  cacheSuplencias_ = vals.map(function (r) {
+    return { semana: ymd_(r[0]), tarefa: String(r[1] || ''), titular: normNome_(r[2]), suplente: normNome_(r[3]),
+      nivel: Number(r[4]) || 2, peso: Number(r[5]) || 1, ausenciaId: String(r[6] || ''), criadaEm: r[7] };
+  }).filter(function (s) { return s.semana && s.titular; });
+  return cacheSuplencias_;
+}
+
+function suplenciasDaSemana_(chave) {
+  try {
+    return lerSuplencias_().filter(function (s) { return s.semana === chave; });
+  } catch (e) {
+    return [];
+  }
+}
+
+/** Escala da semana COM as ausências: quem está fora sai, o suplente ganha a tarefa, nível 3 fica pausado. */
+function getAtribuicoesSemana(offsetSemana) {
+  var lista = getAtribuicoesSemanaBase_(offsetSemana);
+  var sup = suplenciasDaSemana_(chaveSemana_(offsetSemana)).filter(function (s) { return prioridadeTarefa_(s.tarefa).trecho !== 'BANHEIR'; });
+  if (!sup.length) return lista;
+  lista = lista.map(function (a) { return { morador: a.morador, tarefa: a.tarefa }; });
+  sup.forEach(function (s) {
+    var i = -1;
+    for (var k = 0; k < lista.length; k++) if (normNome_(lista[k].morador.nome) === s.titular) i = k;
+    if (i < 0) return;
+    var tarefa = lista[i].tarefa;
+    lista.splice(i, 1);
+    if (!s.suplente) return; // pausada até a volta
+    var coberta = Object.assign({}, tarefa, { desc: '<b>Cobrindo ' + nomeCurto_(s.titular) + ' (ausente).</b><br>' + tarefa.desc, suplenciaDe: s.titular });
+    for (var j = 0; j < lista.length; j++) {
+      if (normNome_(lista[j].morador.nome) === s.suplente) {
+        lista[j] = { morador: lista[j].morador, tarefa: juntarTarefas_([lista[j].tarefa, coberta]) };
+        return;
+      }
+    }
+    var m = moradorPorNome_(s.suplente);
+    if (m) lista.push({ morador: m, tarefa: coberta });
+  });
+  return lista;
+}
+
+/** Banheirão da semana COM as ausências. */
+function getBanheiraoSemana(offsetSemana) {
+  var m = getBanheiraoSemanaBase_(offsetSemana);
+  if (!m) return m;
+  var s = suplenciasDaSemana_(chaveSemana_(offsetSemana)).filter(function (x) {
+    return prioridadeTarefa_(x.tarefa).trecho === 'BANHEIR' && x.titular === normNome_(m.nome);
+  })[0];
+  if (!s) return m;
+  return s.suplente ? moradorPorNome_(s.suplente) : null;
+}
+
+/** Dias (seg a dom) da semana em que a pessoa está fora: fora de [saida, volta). */
+function diasForaNaSemana_(aus, offsetSemana) {
+  var seg = chaveSemana_(offsetSemana);
+  var n = 0;
+  for (var d = 0; d < 7; d++) {
+    var dia = somaDias_(seg, d);
+    if (dia >= aus.saida && (!aus.volta || dia < aus.volta)) n++;
+  }
+  return n;
+}
+
+function ausenciaLonga_(aus) {
+  if (!aus.volta) return false;
+  return Math.round((msDia_(aus.volta) - msDia_(aus.saida)) / 86400000) >= SUPLENCIA_LONGA_DIAS;
+}
+
+/** Tarefas do rodízio (sem suplência) da pessoa na semana: [{area, tarefa}]. */
+function tarefasBaseDe_(nome, offsetSemana) {
+  var out = [];
+  getAtribuicoesSemanaBase_(offsetSemana).forEach(function (a) {
+    if (normNome_(a.morador.nome) === nome) out.push(a.tarefa.area);
+  });
+  var b = getBanheiraoSemanaBase_(offsetSemana);
+  if (b && normNome_(b.nome) === nome) out.push(getTarefaBanheirao().area);
+  return out;
+}
+
+/**
+ * Escolhe o suplente da tarefa na semana pela fila de justiça.
+ * suplNovas: suplências já decididas nesta rodada (contam para carga e histórico).
+ */
+function escolherSuplente_(offsetSemana, titular, ausencias, suplExistentes, suplNovas) {
+  var chave = chaveSemana_(offsetSemana);
+  var segunda = segundaDaSemana_(offsetSemana);
+  var todas = suplExistentes.concat(suplNovas);
+  var candidatos = getListaMoradores(true).filter(function (m) {
+    var n = normNome_(m.nome);
+    if (n === titular) return false;
+    if (m.inicio && Date.parse(m.inicio + 'T00:00:00-03:00') > segunda) return false;
+    return !ausencias.some(function (a) { return a.status === 'ATIVA' && a.morador === n && diasForaNaSemana_(a, offsetSemana) >= SUPLENCIA_DIAS_MIN; });
+  }).map(function (m) {
+    var n = normNome_(m.nome);
+    var carga = tarefasBaseDe_(n, offsetSemana).length + todas.filter(function (s) { return s.semana === chave && s.suplente === n; }).length;
+    var peso = 0, ultima = null;
+    todas.forEach(function (s) {
+      if (s.suplente !== n) return;
+      var off = offsetDaData_(s.semana);
+      if (off < offsetSemana && off >= offsetSemana - SUPLENCIA_JANELA_SEMANAS) peso += s.peso;
+      if (off <= offsetSemana && (ultima === null || off > ultima)) ultima = off;
+    });
+    var recente = ultima !== null && offsetSemana - ultima < SUPLENCIA_INTERVALO_SEMANAS;
+    return { nome: n, carga: carga, peso: peso, ultima: ultima, recente: recente };
+  });
+  candidatos.sort(function (a, b) {
+    return ((a.carga >= 2) - (b.carga >= 2)) || (a.recente - b.recente) || (a.peso - b.peso) ||
+      ((a.ultima === null ? -999 : a.ultima) - (b.ultima === null ? -999 : b.ultima)) || (a.carga - b.carga) || (a.nome < b.nome ? -1 : 1);
+  });
+  return candidatos[0] ? candidatos[0].nome : '';
+}
+
+/** Ausências cujo suplente (de semana que ainda não passou) também vai estar fora nessa semana. */
+function conflitosSuplencia_(ausencias) {
+  var atual = chaveSemana_(0);
+  var ids = [];
+  lerSuplencias_().forEach(function (s) {
+    if (!s.suplente || s.semana < atual || ids.indexOf(s.ausenciaId) !== -1) return;
+    var off = offsetDaData_(s.semana);
+    var fora = ausencias.some(function (a) { return a.status === 'ATIVA' && a.morador === s.suplente && diasForaNaSemana_(a, off) >= SUPLENCIA_DIAS_MIN; });
+    if (fora) ids.push(s.ausenciaId);
+  });
+  return ids;
+}
+
+/** Assinatura do que foi aplicado (muda quando a ausência é alterada na aba). */
+function assinaturaAusencia_(a) { return [a.morador, a.saida, a.volta, a.status].join('|'); }
+
+/**
+ * Aplica ausências novas, alteradas, encerradas ou canceladas: refaz as suplências das semanas que ainda não passaram,
+ * manda o e-mail "Escala atualizada" e publica a escala no app.
+ */
+var processandoAusencias_ = false;
+
+function processarAusencias_(opts) {
+  opts = opts || {};
+  if (processandoAusencias_) return { alteradas: 0 };
+  var lock = LockService.getDocumentLock();
+  if (!lock.tryLock(20000)) return { alteradas: 0 };
+  var resultado;
+  processandoAusencias_ = true;
+  try {
+    resultado = aplicarAusencias_();
+  } finally {
+    processandoAusencias_ = false;
+    lock.releaseLock();
+  }
+  if (resultado.alteradas && !opts.semPublicar) publicarEscalaParaApp();
+  return resultado;
+}
+
+function aplicarAusencias_() {
+  {
+    cacheAusencias_ = null; cacheSuplencias_ = null;
+    var ausencias = lerAusencias_();
+    var pendentes = ausencias.filter(function (a) { return a.aplicadaComo !== assinaturaAusencia_(a); });
+    if (!pendentes.length && !conflitosSuplencia_(ausencias).length) return { alteradas: 0 };
+    var abaS = abaComCabecalho_(ABA_SUPLENCIAS, SUPLENCIAS_CAB);
+    var abaA = abaComCabecalho_(ABA_AUSENCIAS, AUSENCIAS_CAB);
+    var semanaAtual = chaveSemana_(0);
+    var agora = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm');
+    var relatorios = [];
+    var porId = {};
+
+    var aplicar = function (aus, reajuste) {
+      if (!aus.id) {
+        aus.id = 'aus_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        abaA.getRange(aus.linha, 1).setValue(aus.id);
+      }
+      var todas = lerSuplencias_();
+      var antigas = todas.filter(function (s) { return s.ausenciaId === aus.id && s.semana >= semanaAtual; });
+      var outras = todas.filter(function (s) { return !(s.ausenciaId === aus.id && s.semana >= semanaAtual); });
+      var anterior = {};
+      antigas.forEach(function (s) { anterior[s.semana + '|' + s.tarefa] = s.suplente; });
+
+      var novas = [];
+      var semFazer = []; // semanas com poucos dias fora: a pessoa faz normalmente
+      if (aus.status === 'ATIVA' && aus.volta && aus.volta > aus.saida) {
+        var longa = ausenciaLonga_(aus);
+        var ini = Math.max(0, offsetDaData_(aus.saida));
+        var fim = offsetDaData_(somaDias_(aus.volta, -1));
+        for (var w = ini; w <= fim; w++) {
+          var dias = diasForaNaSemana_(aus, w);
+          var tarefas = tarefasBaseDe_(aus.morador, w);
+          if (!tarefas.length) continue;
+          if (dias < SUPLENCIA_DIAS_MIN) { semFazer.push({ offset: w, dias: dias, tarefas: tarefas }); continue; }
+          tarefas.forEach(function (area) {
+            var pr = prioridadeTarefa_(area);
+            var chave = chaveSemana_(w);
+            var sup = '';
+            if (pr.nivel < 3 || longa) {
+              var antes = anterior[chave + '|' + area];
+              var antesValido = antes && !ausencias.some(function (o) {
+                return o.status === 'ATIVA' && o.morador === antes && diasForaNaSemana_(o, w) >= SUPLENCIA_DIAS_MIN;
+              });
+              sup = antesValido ? antes : escolherSuplente_(w, aus.morador, ausencias, outras, novas);
+              if (!sup) registrarLog('ERRO suplência', 'Ninguém disponível para ' + nomeBonitoTarefa_(area) + ' na semana ' + dataBr_(chave));
+            }
+            novas.push({ semana: chave, tarefa: area, titular: aus.morador, suplente: sup, nivel: pr.nivel, peso: pr.peso, ausenciaId: aus.id, criadaEm: agora });
+          });
+        }
+      }
+
+      // regrava a aba Suplencias: mantém o histórico e as outras ausências, troca as semanas futuras desta
+      var final = outras.concat(novas).sort(function (a, b) { return a.semana < b.semana ? -1 : a.semana > b.semana ? 1 : 0; });
+      if (abaS.getLastRow() > 1) abaS.getRange(2, 1, abaS.getLastRow() - 1, SUPLENCIAS_CAB.length).clearContent();
+      if (final.length) {
+        abaS.getRange(2, 1, final.length, SUPLENCIAS_CAB.length).setNumberFormat('@').setValues(final.map(function (s) {
+          return [s.semana, s.tarefa, s.titular, s.suplente, String(s.nivel), String(s.peso), s.ausenciaId, s.criadaEm instanceof Date ? Utilities.formatDate(s.criadaEm, 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm') : String(s.criadaEm || '')];
+        }));
+      }
+      cacheSuplencias_ = final;
+      abaA.getRange(aus.linha, 8).setValue(assinaturaAusencia_(aus));
+      var rel = porId[aus.id];
+      if (rel) { rel.novas = novas; rel.semFazer = semFazer; rel.reajuste = rel.reajuste && reajuste; }
+      else {
+        rel = porId[aus.id] = { aus: aus, novas: novas, antigas: antigas, semFazer: semFazer, primeira: !aus.aplicadaComo, reajuste: reajuste };
+        relatorios.push(rel);
+      }
+      aus.aplicadaComo = assinaturaAusencia_(aus);
+      registrarLog('Ausência aplicada', nomeCurto_(aus.morador) + ' ' + dataBr_(aus.saida) + ' a ' + dataBr_(aus.volta) + ' · ' + aus.status + ' · ' + novas.length + ' tarefa(s)' + (reajuste ? ' · suplente trocado' : ''));
+    };
+
+    pendentes.forEach(function (aus) { aplicar(aus, false); });
+    // suplente que agora também vai estar fora: refaz a ausência que dependia dele (até 3 rodadas)
+    for (var rodada = 0; rodada < 3; rodada++) {
+      var ids = conflitosSuplencia_(ausencias);
+      if (!ids.length) break;
+      ausencias.filter(function (a) { return ids.indexOf(a.id) !== -1; }).forEach(function (aus) { aplicar(aus, true); });
+    }
+
+    relatorios.forEach(function (r) {
+      if (!r.novas.length && !r.antigas.length) return; // nada mudou na escala
+      try { enviarEmailEscalaAtualizada_(r); } catch (e) { registrarLog('ERRO e-mail escala atualizada', String(e)); }
+    });
+    return { alteradas: relatorios.length };
+  }
+}
+
+function processarAusenciasComAviso() {
+  var r = processarAusencias_();
+  try {
+    SpreadsheetApp.getUi().alert(r.alteradas ? '✅ ' + r.alteradas + ' ausência(s) aplicada(s). A escala nova foi enviada por e-mail.' : 'Nenhuma mudança nas ausências.');
+  } catch (e) {}
+}
+
+/** Linhas da escala da semana (rodízio + banheirão), marcando o que a ausência mudou. */
+function linhasEscalaAtualizada_(offsetSemana, mudancas) {
+  var linhas = getAtribuicoesSemanaBase_(offsetSemana).map(function (a) { return { area: a.tarefa.area, nome: normNome_(a.morador.nome) }; });
+  var b = getBanheiraoSemanaBase_(offsetSemana);
+  if (b) linhas.push({ area: getTarefaBanheirao().area, nome: normNome_(b.nome) });
+  return linhas.map(function (l) {
+    var m = mudancas.filter(function (s) { return s.tarefa === l.area && s.titular === l.nome; })[0];
+    return { area: l.area, nome: l.nome, mudou: !!m, suplente: m ? m.suplente : '', nivel: prioridadeTarefa_(l.area).nivel };
+  }).sort(function (x, y) { return (y.mudou - x.mudou) || (x.nivel - y.nivel); });
+}
+
+/** E-mail único para todos: a escala nova e o motivo da alteração. */
+function enviarEmailEscalaAtualizada_(r) {
+  var aus = r.aus;
+  var T = EMAIL_T;
+  var nome = nomeCurto_(aus.morador);
+  var periodo = dataBr_(aus.saida) + ' a ' + dataBr_(aus.volta);
+  var titulo, sub;
+  if (aus.status !== 'ATIVA') {
+    titulo = 'Ausência de ' + nome + ' cancelada';
+    sub = 'A escala volta ao rodízio normal.';
+  } else if (r.reajuste) {
+    titulo = 'Suplente trocado · ausência de ' + nome + ' (' + periodo + ')';
+    sub = 'O suplente anterior também vai estar fora nessa semana.';
+  } else if (r.primeira) {
+    titulo = 'Ausência de ' + nome + ' · ' + periodo;
+    sub = (aus.motivo || 'Ausência') + ' · registrada em ' + Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy');
+  } else {
+    titulo = 'Ausência de ' + nome + ' alterada · agora ' + periodo;
+    sub = (aus.motivo || 'Ausência') + ' · alterada em ' + Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy');
+  }
+  var tag = function (t, c) { return '<span style="font-size:10.5px;font-weight:bold;letter-spacing:.6px;color:' + c + '">' + t + '</span>'; };
+  var semanas = {};
+  var assin = function (lista, chave) {
+    return lista.filter(function (s) { return s.semana === chave; }).map(function (s) { return s.tarefa + '>' + s.suplente; }).sort().join(';');
+  };
+  r.novas.concat(r.antigas).forEach(function (s) {
+    // na primeira vez mostra todas as semanas; nas alterações, só as que mudaram
+    if (r.primeira || assin(r.novas, s.semana) !== assin(r.antigas, s.semana)) semanas[s.semana] = true;
+  });
+  if (!Object.keys(semanas).length) return;
+  var blocos = Object.keys(semanas).sort().map(function (chave) {
+    var off = offsetDaData_(chave);
+    var mud = r.novas.filter(function (s) { return s.semana === chave; });
+    var linhas = linhasEscalaAtualizada_(off, mud);
+    var fim = somaDias_(chave, 6);
+    return emailSecao_('Semana ' + dataBr_(chave) + ' a ' + dataBr_(fim)) +
+      '<table role="presentation" style="width:100%;border-collapse:collapse"><tr><td style="padding:10px 0 6px;font-size:11px;color:' + T.sub + ';letter-spacing:.8px">TAREFA</td><td style="padding:10px 0 6px;font-size:11px;color:' + T.sub + ';letter-spacing:.8px;text-align:right">RESPONSÁVEL</td></tr>' +
+      linhas.map(function (l) {
+        var resp = l.mudou
+          ? '<s style="color:' + T.sub + '">' + l.nome + '</s> → <b>' + (l.suplente || 'pausada até a volta') + '</b> ' + tag('ALTERADO', T.alerta)
+          : l.nome;
+        var bg = l.mudou ? 'background:#fbf6ea;' : '';
+        var pad = l.mudou ? 6 : 0;
+        return '<tr style="' + bg + '"><td style="padding:9px 8px 9px ' + pad + 'px;border-top:1px solid ' + T.fio + ';font-size:13px">' + nomeBonitoTarefa_(l.area) +
+          '<div style="font-size:11px;color:' + T.sub + '">nível ' + l.nivel + ' · ' + NIVEL_NOME[l.nivel] + '</div></td>' +
+          '<td style="padding:9px ' + pad + 'px 9px 0;border-top:1px solid ' + T.fio + ';font-size:13px;text-align:right">' + resp + '</td></tr>';
+      }).join('') + '</table>';
+  }).join('');
+  if (aus.status !== 'ATIVA' || !r.novas.length) {
+    blocos += '<p style="margin:14px 0;font-size:13.5px">As semanas acima voltam ao rodízio normal: cada um faz a própria tarefa.</p>';
+  }
+  var notas = r.semFazer.map(function (x) {
+    return 'Semana ' + dataBr_(chaveSemana_(x.offset)) + ' a ' + dataBr_(somaDias_(chaveSemana_(x.offset), 6)) + ': fora ' + x.dias + ' dia' + (x.dias === 1 ? '' : 's') + ', ' + nome + ' faz a tarefa normalmente.';
+  });
+  var conteudo = emailTitulo_('Escala atualizada', 'A escala de tarefas foi alterada. Confira abaixo o que mudou.') +
+    '<table role="presentation" style="width:100%;border-collapse:collapse;border:1px solid ' + T.fio + ';background:#fafafa"><tr><td style="padding:14px 16px">' +
+    '<div style="font-size:11px;letter-spacing:1px;color:' + T.sub + ';text-transform:uppercase">Motivo da alteração</div>' +
+    '<div style="font-size:17px;font-weight:bold;margin-top:3px">' + escRecibo_(titulo) + '</div>' +
+    '<div style="font-size:12px;color:' + T.sub + ';margin-top:2px">' + escRecibo_(sub) + '</div></td></tr></table>' +
+    blocos +
+    '<div style="font-size:11.5px;color:' + T.sub + ';margin-top:10px;line-height:1.55">' +
+    (notas.length ? notas.join('<br>') + '<br>' : '') +
+    'Suplentes definidos pela fila de suplência (quem cobriu menos nas últimas 8 semanas). Quem foi escalado faz a tarefa normalmente, com foto, avaliação e multa. Tarefas de nível 3 ficam pausadas até a volta.</div>' +
+    '<div style="margin:18px 0 4px"><a href="' + APP_URL + '" style="display:inline-block;padding:11px 20px;font-size:13px;font-weight:bold;background:' + T.faixa + ';color:#ffffff;text-decoration:none">Ver escala no app</a></div>' +
+    '<div style="margin:24px 0 18px;font-size:13px;color:' + T.sub + '">Emitido por<br><span style="color:' + T.tinta + ';font-weight:bold;font-size:14px">' +
+    escRecibo_(configValor_('responsavelFinanceiro', RECIBO_RESPONSAVEL_PADRAO)) + '</span><br>Administrador da casa · República Tocah do Coelho</div>';
+  var imgs = {};
+  var html = emailInstitucional_({ tipo: 'Escala de tarefas', conteudo: conteudo }, imgs)
+      .replace('do controle financeiro', 'do controle de tarefas')
+      .replace('Documento de controle interno, sem valor fiscal. ', '');
+  var para = getListaMoradores(true).map(function (m) { return m.email; }).filter(Boolean).join(',');
+  var assunto = 'Escala atualizada · ' + (aus.status !== 'ATIVA' ? 'ausência de ' + nome + ' cancelada' : 'ausência de ' + nome + ' (' + periodo + ')');
+  enviarEmail_({ to: para, subject: assunto, htmlBody: html, inlineImages: imgs, name: 'República Tocah do Coelho', push: { abrir: 'Tarefas' } });
+  registrarLog('Escala atualizada', assunto);
+}
+
+/* ---------- Telas do menu ---------- */
+
+function abrirRegistroAusencia() {
+  var hoje = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd');
+  var opcoes = getListaMoradores(true).map(function (m) { return '<option>' + m.nome + '</option>'; }).join('');
+  var html = '<style>body{font-family:Arial,sans-serif;font-size:13px;color:#1C1A26;margin:14px}label{display:block;margin:10px 0 4px;font-weight:bold}' +
+    'input,select{width:100%;padding:8px;border:1px solid #D3CCE0;border-radius:8px;font-size:14px;box-sizing:border-box}' +
+    '.chips button{margin:0 6px 6px 0;padding:6px 10px;border:1px solid #D3CCE0;border-radius:999px;background:#fff;cursor:pointer}' +
+    '.ok{margin-top:16px;width:100%;padding:11px;border:0;border-radius:10px;background:#6A1B9A;color:#fff;font-weight:bold;font-size:14px;cursor:pointer}.c{color:#625D75;font-size:12px}</style>' +
+    '<label>Quem vai ficar fora</label><select id="m">' + opcoes + '</select>' +
+    '<label>Saída</label><input type="date" id="s" value="' + hoje + '">' +
+    '<label>Volta (primeiro dia de volta em casa)</label><input type="date" id="v">' +
+    '<div class="chips" style="margin-top:6px"><span class="c">ou duração: </span>' +
+    [3, 7, 14, 30].map(function (d) { return '<button onclick="dur(' + d + ')">' + (d === 7 ? '1 semana' : d === 14 ? '2 semanas' : d === 30 ? '1 mês' : d + ' dias') + '</button>'; }).join('') + '</div>' +
+    '<label>Motivo</label><select id="mo"><option>Viagem</option><option>Doença</option><option>Família</option><option>Trabalho</option><option>Outro</option></select>' +
+    '<button class="ok" id="b" onclick="ok()">Registrar e mandar a escala nova</button><p class="c" id="r"></p>' +
+    '<script>function dur(d){var s=document.getElementById("s").value;if(!s)return;var t=new Date(s+"T12:00:00");t.setDate(t.getDate()+d);document.getElementById("v").value=t.toISOString().slice(0,10)}' +
+    'function ok(){var b=document.getElementById("b");b.disabled=true;b.textContent="Aplicando...";google.script.run.withSuccessHandler(function(m){document.getElementById("r").textContent=m;b.textContent="Feito";setTimeout(function(){google.script.host.close()},2500)})' +
+    '.withFailureHandler(function(e){document.getElementById("r").textContent="Erro: "+e.message;b.disabled=false;b.textContent="Registrar e mandar a escala nova"})' +
+    '.registrarAusencia({morador:document.getElementById("m").value,saida:document.getElementById("s").value,volta:document.getElementById("v").value,motivo:document.getElementById("mo").value})}</script>';
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(360).setHeight(470), '✈️ Registrar ausência');
+}
+
+/** Chamado pela tela de registro. */
+function registrarAusencia(f) {
+  var m = moradorPorNome_(f && f.morador);
+  var saida = ymd_(f && f.saida), volta = ymd_(f && f.volta);
+  if (!m) throw new Error('Escolha o morador.');
+  if (!saida || !volta) throw new Error('Preencha a saída e a volta.');
+  if (volta <= saida) throw new Error('A volta tem que ser depois da saída.');
+  var aba = abaComCabecalho_(ABA_AUSENCIAS, AUSENCIAS_CAB);
+  var id = 'aus_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+  aba.appendRow([id, m.nome, saida, volta, String(f.motivo || '').slice(0, 60), Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'dd/MM/yyyy HH:mm'), 'ATIVA', '']);
+  aba.getRange(aba.getLastRow(), 3, 1, 2).setNumberFormat('@').setValues([[saida, volta]]);
+  var r = processarAusencias_();
+  return r.alteradas ? 'Ausência registrada. A escala nova foi enviada para todos.' : 'Ausência registrada.';
+}
+
+function abrirEncerrarAusencia() {
+  var ativas = lerAusencias_().filter(function (a) { return a.status === 'ATIVA' && (!a.volta || a.volta > Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd')); });
+  if (!ativas.length) {
+    SpreadsheetApp.getUi().alert('Nenhuma ausência ativa.');
+    return;
+  }
+  var opcoes = ativas.map(function (a) { return '<option value="' + a.id + '">' + nomeCurto_(a.morador) + ' · ' + dataBr_(a.saida) + ' a ' + dataBr_(a.volta) + '</option>'; }).join('');
+  var html = '<style>body{font-family:Arial,sans-serif;font-size:13px;margin:14px}label{display:block;margin:10px 0 4px;font-weight:bold}select,input{width:100%;padding:8px;border:1px solid #D3CCE0;border-radius:8px;box-sizing:border-box}' +
+    'button{margin-top:12px;width:100%;padding:10px;border:0;border-radius:10px;font-weight:bold;cursor:pointer}.p{background:#6A1B9A;color:#fff}.o{background:#F2E7F9;color:#55137E}.d{background:#FBE6E8;color:#951E28}</style>' +
+    '<label>Ausência</label><select id="a">' + opcoes + '</select>' +
+    '<label>Nova volta (para estender ou encurtar)</label><input type="date" id="v">' +
+    '<button class="p" onclick="go(\'volta\')">Mudar a volta</button><button class="o" onclick="go(\'voltou\')">Já voltou (volta hoje)</button><button class="d" onclick="go(\'cancelar\')">Cancelar a ausência</button><p id="r"></p>' +
+    '<script>function go(acao){document.getElementById("r").textContent="Aplicando...";google.script.run.withSuccessHandler(function(m){document.getElementById("r").textContent=m;setTimeout(function(){google.script.host.close()},2500)})' +
+    '.withFailureHandler(function(e){document.getElementById("r").textContent="Erro: "+e.message}).alterarAusencia({id:document.getElementById("a").value,acao:acao,volta:document.getElementById("v").value})}</script>';
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(340).setHeight(330), 'Encerrar ou alterar ausência');
+}
+
+/** Chamado pela tela de encerrar/alterar. */
+function alterarAusencia(f) {
+  cacheAusencias_ = null;
+  var aus = lerAusencias_().filter(function (a) { return a.id === String(f.id); })[0];
+  if (!aus) throw new Error('Ausência não encontrada.');
+  var aba = abaComCabecalho_(ABA_AUSENCIAS, AUSENCIAS_CAB);
+  var hoje = Utilities.formatDate(new Date(), 'America/Sao_Paulo', 'yyyy-MM-dd');
+  if (f.acao === 'cancelar') {
+    aba.getRange(aus.linha, 7).setValue('CANCELADA');
+  } else {
+    var volta = f.acao === 'voltou' ? hoje : ymd_(f.volta);
+    if (!volta) throw new Error('Escolha a nova data de volta.');
+    if (volta <= aus.saida) { aba.getRange(aus.linha, 7).setValue('CANCELADA'); }
+    else aba.getRange(aus.linha, 4).setNumberFormat('@').setValue(volta);
+  }
+  var r = processarAusencias_();
+  return r.alteradas ? 'Pronto. A escala atualizada foi enviada para todos.' : 'Pronto.';
+}
+
+/** Painel com a fila de suplência (quem é o próximo e quanto cada um já cobriu). */
+function mostrarFilaSuplencia() {
+  var sup = lerSuplencias_();
+  var linhas = getListaMoradores(true).map(function (m) {
+    var n = normNome_(m.nome), peso = 0, ultima = null, vezes = 0;
+    sup.forEach(function (s) {
+      if (s.suplente !== n) return;
+      var off = offsetDaData_(s.semana);
+      if (off < 0 && off >= -SUPLENCIA_JANELA_SEMANAS) { peso += s.peso; vezes++; }
+      if (ultima === null || s.semana > ultima) ultima = s.semana;
+    });
+    return { nome: m.nome, peso: peso, vezes: vezes, ultima: ultima };
+  }).sort(function (a, b) { return (a.peso - b.peso) || ((a.ultima || '') < (b.ultima || '') ? -1 : 1); });
+  var html = '<style>body{font-family:Arial,sans-serif;font-size:13px;margin:14px}table{width:100%;border-collapse:collapse}td,th{padding:8px 4px;border-bottom:1px solid #E7E2EF;text-align:left}th{font-size:11px;color:#625D75}</style>' +
+    '<p>Próximo a ser escalado (se estiver em casa e sem 2 tarefas): <b>' + (linhas[0] ? linhas[0].nome : '-') + '</b></p>' +
+    '<table><tr><th>#</th><th>Morador</th><th>Peso coberto (8 sem.)</th><th>Última suplência</th></tr>' +
+    linhas.map(function (l, i) { return '<tr><td>' + (i + 1) + '</td><td>' + l.nome + '</td><td>' + l.peso.toFixed(1).replace('.', ',') + ' (' + l.vezes + 'x)</td><td>' + (l.ultima ? 'semana de ' + dataBr_(l.ultima) : 'nunca') + '</td></tr>'; }).join('') +
+    '</table><p style="color:#625D75;font-size:12px">Regras: vai quem cobriu menos peso nas últimas 8 semanas; no empate, quem foi escalado há mais tempo. Ninguém fica com 3 tarefas e ninguém é escalado de novo em menos de 3 semanas se houver outro disponível. Pesos: Cozinha e Banheirão 1,5; demais 1,0.</p>';
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(460).setHeight(380), 'Fila de suplência');
 }
