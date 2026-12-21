@@ -3934,38 +3934,27 @@ function processarAusenciasComAviso() {
   } catch (e) {}
 }
 
-/** Linhas da escala da semana (rodízio + banheirão), marcando o que a ausência mudou. */
-function linhasEscalaAtualizada_(offsetSemana, mudancas) {
-  var linhas = getAtribuicoesSemanaBase_(offsetSemana).map(function (a) { return { area: a.tarefa.area, nome: normNome_(a.morador.nome) }; });
+/** Escala efetiva da semana, tarefa por tarefa, com todas as suplências e pausas (de qualquer ausência). */
+function estadoSemana_(offsetSemana) {
+  var chave = chaveSemana_(offsetSemana);
+  var sup = suplenciasDaSemana_(chave);
+  var linhas = getAtribuicoesSemanaBase_(offsetSemana).map(function (a) { return { area: a.tarefa.area, titular: normNome_(a.morador.nome) }; });
   var b = getBanheiraoSemanaBase_(offsetSemana);
-  if (b) linhas.push({ area: getTarefaBanheirao().area, nome: normNome_(b.nome) });
+  if (b) linhas.push({ area: getTarefaBanheirao().area, titular: normNome_(b.nome) });
   return linhas.map(function (l) {
-    var m = mudancas.filter(function (s) { return s.tarefa === l.area && s.titular === l.nome; })[0];
-    return { area: l.area, nome: l.nome, mudou: !!m, suplente: m ? m.suplente : '', nivel: prioridadeTarefa_(l.area).nivel };
-  }).sort(function (x, y) { return (y.mudou - x.mudou) || (x.nivel - y.nivel); });
+    var s = sup.filter(function (x) { return x.tarefa === l.area && x.titular === l.titular; })[0];
+    return { area: l.area, titular: l.titular, resp: s ? s.suplente : l.titular, pausada: !!(s && !s.suplente), ausenciaId: s ? s.ausenciaId : '', nivel: prioridadeTarefa_(l.area).nivel };
+  }).sort(function (x, y) { return x.nivel - y.nivel; });
 }
 
-/** E-mail único para todos: a escala nova e o motivo da alteração (no visual dos e-mails das tarefas). */
+/** E-mail único para todos: o que mudou na escala e por quê (no visual dos e-mails das tarefas). */
 function enviarEmailEscalaAtualizada_(r) {
   var aus = r.aus;
   var C = TOCAH_COR;
   var ff = htmlEmailFontStack();
   var nome = nomeCurto_(aus.morador);
   var periodo = dataBr_(aus.saida) + ' a ' + dataBr_(aus.volta);
-  var motivo, detalhe;
-  if (aus.status !== 'ATIVA') {
-    motivo = 'Ausência de ' + nome + ' cancelada';
-    detalhe = 'A escala volta ao rodízio normal.';
-  } else if (r.reajuste) {
-    motivo = 'Suplente trocado · ausência de ' + nome + ' (' + periodo + ')';
-    detalhe = 'O suplente anterior também vai estar fora nessa semana.';
-  } else if (r.primeira) {
-    motivo = 'Ausência de ' + nome + ' · ' + periodo;
-    detalhe = (aus.motivo || 'Ausência') + ' · volta em ' + dataBr_(aus.volta);
-  } else {
-    motivo = 'Ausência de ' + nome + ' alterada · agora ' + periodo;
-    detalhe = (aus.motivo || 'Ausência') + ' · volta em ' + dataBr_(aus.volta);
-  }
+  var cancelada = aus.status !== 'ATIVA';
   var assin = function (lista, chave) {
     return lista.filter(function (s) { return s.semana === chave; }).map(function (s) { return s.tarefa + '>' + s.suplente; }).sort().join(';');
   };
@@ -3974,66 +3963,106 @@ function enviarEmailEscalaAtualizada_(r) {
     // na primeira vez mostra todas as semanas; nas alterações, só as que mudaram
     if (r.primeira || assin(r.novas, s.semana) !== assin(r.antigas, s.semana)) semanas[s.semana] = true;
   });
-  if (!Object.keys(semanas).length) return;
+  var chaves = Object.keys(semanas).sort();
+  if (!chaves.length) return;
 
-  var nivelPill = function (n) {
-    return n === 1 ? htmlEmailPill_('Essencial', C.dangerSoft, C.onDangerSoft)
-      : n === 2 ? htmlEmailPill_('Higiene', C.warningSoft, C.onWarningSoft)
-      : htmlEmailPill_('Pode esperar', C.surfaceAlt, C.textMuted);
+  var titulo = cancelada ? 'Ausência cancelada' : r.reajuste ? 'Suplente trocado' : r.primeira ? 'Mudança na escala' : 'Ausência alterada';
+  var chip = cancelada ? '↩️ ' + nome + ' não vai mais ficar fora'
+    : '✈️ ' + nome + ' fora de ' + periodo + (aus.motivo ? ' · ' + aus.motivo : '');
+  var faixa = function (ch) { return dataBr_(ch) + ' a ' + dataBr_(somaDias_(ch, 6)); };
+  var nomeT = function (area) { return nomeBonitoTarefa_(area).replace(/ 🐰/, ''); };
+  var avatarVazio = function (t, icone) {
+    return '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="' + t + '" height="' + t + '" align="center" valign="middle" style="width:' + t + 'px;height:' + t +
+      'px;border-radius:50%;background-color:' + C.surfaceAlt + ';font-size:' + Math.round(t * 0.45) + 'px;line-height:' + t + 'px;text-align:center;">' + icone + '</td></tr></table>';
   };
-  var blocos = Object.keys(semanas).sort().map(function (chave) {
-    var mud = r.novas.filter(function (s) { return s.semana === chave; });
-    var linhas = linhasEscalaAtualizada_(offsetDaData_(chave), mud);
-    var itens = linhas.map(function (l, k) {
-      var resp = l.mudou ? (l.suplente || '') : l.nome;
-      var av = resp ? htmlEmailAvatar_(resp, 36) : '<div style="width:36px;height:36px;border-radius:50%;background-color:' + C.surfaceAlt + ';text-align:center;line-height:36px;font-size:16px;">⏸️</div>';
-      var quem = l.mudou
-        ? (l.suplente
-          ? '<span style="color:' + C.textSubtle + ';text-decoration:line-through;">' + nomeCurto_(l.nome) + '</span> → <b style="color:' + C.text + ';">' + nomeCurto_(l.suplente) + '</b>'
-          : '<span style="color:' + C.textSubtle + ';text-decoration:line-through;">' + nomeCurto_(l.nome) + '</span> → <b style="color:' + C.text + ';">pausada até a volta</b>')
-        : nomeCurto_(l.nome);
-      return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;' +
-        (l.mudou ? 'background-color:' + C.warningSoft + ';border-radius:14px;' : '') + (k ? 'margin-top:6px;' : '') + '"><tr>' +
-        '<td width="48" valign="middle" style="width:48px;padding:8px 0 8px ' + (l.mudou ? 10 : 0) + 'px;">' + av + '</td>' +
-        '<td valign="middle" style="padding:8px 0;font-family:' + ff + ';">' +
-        '<div style="font-size:15px;font-weight:900;color:' + C.text + ';">' + nomeBonitoTarefa_(l.area) + '</div>' +
-        '<div style="margin-top:2px;font-size:13px;font-weight:700;color:' + C.textMuted + ';">' + quem + '</div></td>' +
-        '<td align="right" valign="middle" style="padding:8px ' + (l.mudou ? 8 : 0) + 'px 2px 0;">' +
-        (l.mudou ? htmlEmailPill_('🔄 Mudou', C.primarySoft, C.onPrimarySoft) : nivelPill(l.nivel)) + '</td></tr></table>\n';
-    }).join('');
-    var titulo = '<div style="font-size:12px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:' + C.textSubtle + ';margin-bottom:8px;">Escala da semana</div>';
-    return '<tr><td>' + htmlEmailChipPeriodo(dataBr_(chave) + ' até ' + dataBr_(somaDias_(chave, 6))) + htmlEmailCard_(titulo + itens) + '</td></tr>\n';
-  }).join('');
+  var seta = '<td width="22" align="center" valign="middle" style="width:22px;font-family:' + ff + ';font-size:15px;font-weight:900;color:' + C.textSubtle + ';">→</td>';
 
-  var notas = r.semFazer.map(function (x) {
-    var ch = chaveSemana_(x.offset);
-    return 'Semana ' + dataBr_(ch) + ' a ' + dataBr_(somaDias_(ch, 6)) + ': ' + nome + ' fica fora só ' + x.dias + ' dia' + (x.dias === 1 ? '' : 's') + ' e faz a tarefa normalmente.';
+  // 1) O que mudou (só as mudanças, direto)
+  var mudancas = [];
+  chaves.forEach(function (ch) {
+    var novas = r.novas.filter(function (s) { return s.semana === ch; });
+    if (novas.length) novas.forEach(function (s) { mudancas.push({ semana: ch, area: s.tarefa, de: s.titular, para: s.suplente, pausada: !s.suplente }); });
+    else r.antigas.filter(function (s) { return s.semana === ch; }).forEach(function (s) { mudancas.push({ semana: ch, area: s.tarefa, de: s.suplente, para: s.titular, volta: true }); });
   });
-  var caixaMotivo =
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px;border-collapse:separate;border-radius:18px;background-color:' + C.primarySoft + ';">' +
-    '<tr><td style="padding:14px 16px;font-family:' + ff + ';">' +
-    '<div style="font-size:11px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:' + C.onPrimarySoft + ';">✈️ Motivo da alteração</div>' +
-    '<div style="margin-top:4px;font-size:17px;font-weight:900;line-height:1.3;color:' + C.text + ';">' + motivo + '</div>' +
-    '<div style="margin-top:2px;font-size:13px;font-weight:700;color:' + C.textMuted + ';">' + detalhe + '</div></td></tr></table>\n';
+  var linhaMudanca = function (m, k) {
+    var avDe = m.de ? '<div style="opacity:.45;">' + htmlEmailAvatar_(m.de, 34) + '</div>' : avatarVazio(34, '⏸️');
+    var avPara = m.pausada ? avatarVazio(34, '⏸️') : htmlEmailAvatar_(m.para, 34);
+    var frase = m.pausada ? 'Pausada até a volta de ' + nomeCurto_(m.de)
+      : m.volta ? 'Volta para ' + nomeCurto_(m.para)
+      : '<b style="color:' + C.text + ';font-weight:900;">' + nomeCurto_(m.para) + '</b> cobre ' + nomeCurto_(m.de);
+    var pr = prioridadeTarefa_(m.area);
+    return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;' + (k ? 'border-top:1px solid ' + C.border + ';' : '') + '"><tr>' +
+      '<td width="34" valign="middle" style="width:34px;padding:12px 0;">' + avDe + '</td>' + seta +
+      '<td width="34" valign="middle" style="width:34px;padding:12px 0;">' + avPara + '</td>' +
+      '<td valign="middle" style="padding:12px 0 12px 12px;font-family:' + ff + ';">' +
+      '<div style="font-size:16px;font-weight:900;color:' + C.text + ';">' + nomeT(m.area) + '</div>' +
+      '<div style="margin-top:2px;font-size:13px;font-weight:700;color:' + C.textMuted + ';">' + frase + '</div></td>' +
+      '<td align="right" valign="middle" style="padding:12px 0;font-family:' + ff + ';white-space:nowrap;">' +
+      '<div style="font-size:12px;font-weight:800;color:' + C.onPrimarySoft + ';">' + faixa(m.semana) + '</div>' +
+      '<div style="margin-top:3px;font-size:11px;font-weight:800;color:' + (pr.nivel === 1 ? C.danger : pr.nivel === 2 ? C.onWarningSoft : C.textSubtle) + ';">' +
+      (pr.nivel === 1 ? '● Essencial' : pr.nivel === 2 ? '● Higiene' : '● Pode esperar') + '</div></td></tr></table>\n';
+  };
+  var normais = r.semFazer.map(function (x) {
+    return '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background-color:' + C.surfaceAlt + ';font-size:13px;font-weight:700;color:' + C.textMuted + ';">' +
+      '🗓️ ' + faixa(chaveSemana_(x.offset)) + ': ' + nome + ' fica fora só ' + x.dias + ' dia' + (x.dias === 1 ? '' : 's') + ' e faz a tarefa normalmente.</div>';
+  }).join('');
+  var cardMudou = htmlEmailCard_(
+    '<div style="font-size:12px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:' + C.primary + ';margin-bottom:2px;">O que mudou</div>' +
+    mudancas.map(linhaMudanca).join('') + normais,
+    'border:2px solid ' + C.primary + ';');
+
+  // 2) Escala completa de cada semana, já com TODAS as ausências (pode ter mais de uma pessoa fora)
+  var ausAtivas = lerAusencias_().filter(function (a) { return a.status === 'ATIVA' && a.volta; });
+  var escalas = chaves.map(function (ch, idx) {
+    var off = offsetDaData_(ch);
+    var linhas = estadoSemana_(off);
+    var fora = ausAtivas.filter(function (a) { return diasForaNaSemana_(a, off) > 0; });
+    var foraHtml = fora.length ? '<div style="margin-top:6px;padding:8px 10px;border-radius:12px;background-color:' + C.surfaceAlt + ';font-size:12px;font-weight:700;color:' + C.textMuted + ';">✈️ Fora: ' +
+      fora.map(function (a) { return '<b style="color:' + C.text + ';">' + nomeCurto_(a.morador) + '</b> (' + dataBr_(a.saida) + ' a ' + dataBr_(a.volta) + ')'; }).join(' · ') + '</div>' : '';
+    var ativas = linhas.filter(function (l) { return !l.pausada; });
+    var corpo = ativas.map(function (l, k) {
+      var borda = k ? 'border-top:1px solid ' + C.border + ';' : '';
+      var nova = l.ausenciaId === aus.id;
+      var obs = l.ausenciaId ? '<div style="font-size:11px;font-weight:700;color:' + C.textSubtle + ';">cobrindo ' + nomeCurto_(l.titular) + '</div>' : '';
+      return '<tr><td style="padding:7px 0;' + borda + 'font-family:' + ff + ';"><div style="font-size:14px;font-weight:800;color:' + C.text + ';">' + nomeT(l.area) +
+        (nova ? ' <span style="font-size:11px;font-weight:800;color:' + C.onPrimarySoft + ';background-color:' + C.primarySoft + ';border-radius:999px;padding:2px 8px;">novo</span>' : '') + '</div>' + obs + '</td>' +
+        '<td align="right" style="padding:7px 0;' + borda + '">' +
+        '<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right"><tr><td style="padding-right:8px;font-family:' + ff + ';font-size:14px;font-weight:700;color:' + C.textMuted + ';">' + nomeCurto_(l.resp) + '</td>' +
+        '<td>' + htmlEmailAvatar_(l.resp, 24) + '</td></tr></table></td></tr>';
+    }).join('');
+    var pausadas = linhas.filter(function (l) { return l.pausada; }).map(function (l) { return nomeT(l.area) + ' (' + nomeCurto_(l.titular) + ')'; });
+    return '<div style="margin-top:' + (idx ? 18 : 0) + 'px;font-size:12px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:' + C.textSubtle + ';">🗓️ Semana ' + faixa(ch) + '</div>' +
+      foraHtml +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:6px;border-collapse:collapse;">' + corpo + '</table>' +
+      (pausadas.length ? '<div style="margin-top:6px;font-size:12px;font-weight:700;color:' + C.textSubtle + ';">⏸️ Pausada até a volta: ' + pausadas.join(', ') + '</div>' : '');
+  }).join('');
+  var cardEscala = htmlEmailCard_('<div style="font-size:12px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:' + C.textSubtle + ';margin-bottom:10px;">Escala completa</div>' + escalas);
+
   var regras =
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px;border-collapse:separate;border-radius:18px;background-color:' + C.warningSoft + ';">' +
     '<tr><td style="padding:14px 16px;font-family:' + ff + ';font-size:13px;font-weight:600;line-height:1.55;color:' + C.onWarningSoft + ';">' +
-    (notas.length ? notas.join('<br>') + '<br><br>' : '') +
-    '🔁 <b style="font-weight:800;">Suplência:</b> quem entra no lugar foi escolhido pela fila (quem cobriu menos nas últimas 8 semanas) e faz a tarefa normalmente, com foto no app, avaliação e multa. ' +
-    'Tarefas que podem esperar ficam pausadas até a volta.</td></tr></table>\n';
+    '🔁 <b style="font-weight:800;">Como funciona:</b> quem cobre foi escolhido pela fila (quem cobriu menos nas últimas 8 semanas) e faz a tarefa como se fosse dele: foto no app, avaliação e multa de <b style="font-weight:800;">R$&nbsp;60,00</b> se não fizer.</td></tr></table>\n';
+
+  var outros = cancelada ? [] : lerAusencias_().filter(function (o) {
+    return o.status === 'ATIVA' && o.id !== aus.id && o.volta && o.saida < aus.volta && o.volta > aus.saida;
+  });
+  var intro = cancelada ? nome + ' não vai mais ficar fora. As tarefas voltam para o rodízio normal.'
+    : r.reajuste ? 'O suplente anterior também vai estar fora, então a fila escolheu outra pessoa.'
+    : nome + ' vai ficar fora. Quem cobre cada tarefa já está definido:';
   var html =
-    htmlEmailDocOpen(motivo) +
-    htmlEmailHeroRoxo('República Tocah do Coelho', '✈️ Escala atualizada', false, 'Escala atualizada') +
+    htmlEmailDocOpen(intro) +
+    htmlEmailHeroRoxo(titulo, chip, false, 'Escala atualizada') +
     htmlEmailCorpoAbre() +
-    '<tr><td>' + caixaMotivo + htmlEmailLead('A escala de tarefas mudou. Confira quem faz o quê:') + '</td></tr>\n' +
-    blocos +
-    (aus.status !== 'ATIVA' || !r.novas.length ? '<tr><td>' + htmlEmailLead('Essas semanas voltam ao rodízio normal: cada um faz a própria tarefa.') + '</td></tr>\n' : '') +
-    '<tr><td>' + regras + '</td></tr>\n' +
+    '<tr><td>' + htmlEmailLead(intro) +
+    (outros.length ? '<div style="margin:-4px 0 12px;padding:10px 14px;border-radius:14px;background-color:' + C.surfaceAlt + ';font-family:' + ff + ';font-size:13px;font-weight:700;color:' + C.textMuted + ';">👥 Também fora nesse período: ' +
+      outros.map(function (o) { return '<b style="color:' + C.text + ';">' + nomeCurto_(o.morador) + '</b> (' + dataBr_(o.saida) + ' a ' + dataBr_(o.volta) + ')'; }).join(', ') +
+      '. A fila já considerou isso: ninguém que está fora é escalado.</div>' : '') +
+    cardMudou + cardEscala + (cancelada ? '' : regras) + '</td></tr>\n' +
     htmlEmailCorpoFecha() +
     htmlEmailRodape() +
     htmlEmailDocClose();
   var para = getListaMoradores(true).map(function (m) { return m.email; }).filter(Boolean).join(',');
-  var assunto = '✈️ Escala Tocah · atualizada · ' + (aus.status !== 'ATIVA' ? 'ausência de ' + nome + ' cancelada' : 'ausência de ' + nome + ' (' + periodo + ')');
+  var assunto = '✈️ Escala Tocah · ' + (cancelada ? 'ausência de ' + nome + ' cancelada' : r.reajuste ? 'suplente trocado' : 'atualizada · ' + nome + ' fora de ' + periodo);
   enviarEmail_({ to: para, subject: assunto, htmlBody: html, push: { abrir: 'Tarefas' } });
   registrarLog('Escala atualizada', assunto);
 }
