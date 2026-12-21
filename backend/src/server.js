@@ -1598,7 +1598,7 @@ const postActions = {
   async alterarAusencia(body) {
     const id = String(body.id || '').trim();
     const acao = String(body.acao || '');
-    if (!['volta', 'voltou', 'cancelar'].includes(acao)) throw httpError(400, 'Ação inválida.');
+    if (!['editar', 'volta', 'voltou', 'cancelar'].includes(acao)) throw httpError(400, 'Ação inválida.');
     const { ausencias } = await lerAusencias({ fresh: true });
     const aus = ausencias.find((a) => a.id === id);
     if (!aus) throw httpError(404, 'Ausência não encontrada.');
@@ -1607,7 +1607,19 @@ const postActions = {
     const hoje = ausLib.hojeSP();
     const updates = [];
     let message = '';
-    if (acao === 'cancelar' || (acao === 'voltou' && hoje <= aus.saida)) {
+    if (acao === 'editar') {
+      const saida = ausLib.ymd(body.saida) || aus.saida;
+      const volta = ausLib.ymd(body.volta) || aus.volta;
+      // a saída antiga pode ficar como está mesmo se já passou; só uma saída nova precisa ser recente
+      const erro = ausLib.validarPeriodo({ saida: saida === aus.saida && saida < hoje ? hoje : saida, volta, hoje }) || (volta <= saida ? 'A volta tem que ser depois da saída.' : '');
+      if (erro) throw httpError(400, erro);
+      const outra = ausLib.sobreposta(ausencias, { morador: aus.morador, saida, volta, ignorarId: aus.id });
+      if (outra) throw httpError(409, 'O novo período cruza com outra ausência dessa pessoa.');
+      if (saida !== aus.saida) updates.push({ row: aus.linha, col: 2, value: `'${saida}` });
+      if (volta !== aus.volta) updates.push({ row: aus.linha, col: 3, value: `'${volta}` });
+      if (!updates.length) return { ok: true, message: 'Nada mudou.' };
+      message = 'Ausência alterada. A escala nova sai por e-mail em até 5 minutos.';
+    } else if (acao === 'cancelar' || (acao === 'voltou' && hoje <= aus.saida)) {
       updates.push({ row: aus.linha, col: 6, value: 'CANCELADA' });
       message = 'Ausência cancelada. A escala volta ao normal em até 5 minutos.';
     } else {

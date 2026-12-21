@@ -118,7 +118,7 @@ export function AusenciaSheet({ visible, onClose, editar = null }) {
       const alvo = morador || resident;
       const base = { usuario: resident, adminToken: adminToken || undefined };
       const chamar = (moradorToken) => (editar
-        ? alterarAusencia({ ...base, id: editar.id, acao: 'volta', volta, moradorToken })
+        ? alterarAusencia({ ...base, id: editar.id, acao: 'editar', saida, volta, moradorToken })
         : registrarAusencia({ ...base, morador: alvo, saida, volta, moradorToken }));
       const res = adminToken && !sameName(alvo, resident) ? await chamar('') : await comPin(resident, chamar);
       toast(res?.message || 'Ausência registrada.', 'success');
@@ -135,9 +135,9 @@ export function AusenciaSheet({ visible, onClose, editar = null }) {
     <BottomSheet
       visible={visible}
       onClose={onClose}
-      title={editar ? 'Mudar a volta' : 'Vou ficar fora'}
+      title={editar ? 'Alterar ausência' : 'Vou ficar fora'}
       subtitle={editar ? `Ausência de ${displayName(editar.morador)}` : 'As tarefas do período vão para um suplente, escolhido pela fila.'}
-      footer={<Button label={editar ? 'Salvar a nova volta' : 'Registrar ausência'} onPress={enviar} loading={busy} disabled={!!erro || !volta} full />}
+      footer={<Button label={editar ? 'Salvar alterações' : 'Registrar ausência'} onPress={enviar} loading={busy} disabled={!!erro || !volta} full />}
     >
       <View style={{ paddingHorizontal: spacing.lg }}>
         {podeEscolherMorador && (
@@ -148,9 +148,9 @@ export function AusenciaSheet({ visible, onClose, editar = null }) {
             </View>
           </View>
         )}
-        {!editar && <CampoData label="Saída" value={saida} onChange={setSaida} min={somaDias(hoje, -7)} />}
-        <AppText variant="captionStrong" color="textMuted" style={{ marginBottom: spacing.xs }}>{editar ? 'Nova volta (primeiro dia de volta em casa)' : 'Quanto tempo?'}</AppText>
-        {!editar && (
+        <CampoData label="Saída" value={saida} onChange={setSaida} min={editar && editar.saida < hoje ? editar.saida : somaDias(hoje, -7)} />
+        <AppText variant="captionStrong" color="textMuted" style={{ marginBottom: spacing.xs }}>Quanto tempo?</AppText>
+        {(
           <Segmented
             options={[{ value: 'duracao', label: 'Duração' }, { value: 'data', label: 'Até a data' }]}
             value={modo}
@@ -163,7 +163,7 @@ export function AusenciaSheet({ visible, onClose, editar = null }) {
             {DURACOES.map((d) => <Chip key={d.dias} label={d.label} selected={duracao === d.dias} onPress={() => setDuracao(d.dias)} style={{ marginRight: spacing.xs, marginBottom: spacing.xs }} />)}
           </View>
         ) : (
-          <CampoData label={editar ? 'Volta' : 'Volta (primeiro dia de volta em casa)'} value={voltaData} onChange={setVoltaData} min={somaDias(saida || hoje, 1)} />
+          <CampoData label="Volta (primeiro dia de volta em casa)" value={voltaData} onChange={setVoltaData} min={somaDias(saida || hoje, 1)} />
         )}
         {!!saida && !!volta && (
           <View style={{ padding: spacing.md, borderRadius: radius.md, backgroundColor: erro ? colors.dangerSoft : colors.surfaceAlt, marginBottom: spacing.sm }}>
@@ -245,7 +245,7 @@ export function AusenciasCard({ style }) {
               ))}
               {pode && (
                 <View style={[styles.wrap, { marginTop: spacing.sm, gap: spacing.xs }]}>
-                  <Button label="Mudar a volta" variant="secondary" size="sm" onPress={() => setEditar(a)} />
+                  <Button label="Alterar" variant="secondary" size="sm" icon="pencil-outline" onPress={() => setEditar(a)} />
                   {a.emAndamento && <Button label="Já voltei" variant="secondary" size="sm" loading={busyId === a.id + 'voltou'} onPress={() => acao(a, 'voltou')} />}
                   <Button label="Cancelar" variant="ghost" size="sm" loading={busyId === a.id + 'cancelar'} onPress={() => acao(a, 'cancelar')} />
                 </View>
