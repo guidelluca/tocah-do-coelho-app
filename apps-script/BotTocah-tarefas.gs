@@ -344,6 +344,8 @@ function juntarTarefas_(lista) {
     prazo: lista.every(function (t) { return /^DI[ÁA]RIO$/i.test(t.prazo); }) ? 'DIÁRIO' : lista[0].prazo,
     freq: lista.map(function (t) { return t.freq; }).join(' / '),
     desc: lista.map(function (t) { return '<b>' + nomeBonitoTarefa_(t.area) + ':</b> ' + t.desc; }).join('<br><br>'),
+    // cada tarefa com o próprio prazo e frequência (o e-mail mostra uma por uma)
+    partes: lista.reduce(function (acc, t) { return acc.concat(t.partes || [t]); }, []),
   };
 }
 
@@ -1256,10 +1258,15 @@ function htmlEmailDescricao_(desc, cor) {
 
 /** Quadro "Extra da semana" (banheirão junto da tarefa). */
 function htmlEmailExtraBanheirao(tarefaBanheirao) {
+  var cobrindo = '';
+  try {
+    var base = getBanheiraoSemanaBase_(0), atual = getBanheiraoSemana(0);
+    if (base && atual && normNome_(base.nome) !== normNome_(atual.nome)) cobrindo = ' <span style="font-weight:normal;color:' + TOCAH_COR.textMuted + ';">· cobrindo ' + nomeCurto_(base.nome) + '</span>';
+  } catch (e) {}
   return (
       '<div style="margin-top:14px;padding:12px 14px;border-left:3px solid ' + TOCAH_COR.primary + ';background-color:' + TOCAH_COR.surfaceAlt + ';">' +
       '<div style="font-size:13px;font-weight:bold;color:' + TOCAH_COR.text + ';">Extra da semana: ' +
-      nomeBonitoTarefa_(tarefaBanheirao.area) + ' · ' + prazoBonito_(tarefaBanheirao.prazo).toLowerCase() + '</div>' +
+      nomeBonitoTarefa_(tarefaBanheirao.area) + ' · ' + prazoBonito_(tarefaBanheirao.prazo).toLowerCase() + cobrindo + '</div>' +
       '<div style="margin-top:6px;font-size:13px;line-height:1.55;color:' + TOCAH_COR.textMuted + ';">' +
       tarefaBanheirao.desc + '</div></div>\n'
   );
@@ -1278,6 +1285,20 @@ function htmlEmailCartaoMorador_(nome, tarefa, extraHtml, destaque, feitoEm) {
   var statusPill = '';
   if (feitoEm === false) statusPill = htmlEmailPill_('Falta marcar no app', TOCAH_COR.warningSoft, TOCAH_COR.onWarningSoft);
   else if (feitoEm) statusPill = htmlEmailPill_('Feita no app', TOCAH_COR.successSoft, TOCAH_COR.onSuccessSoft);
+  if (tarefa.partes && tarefa.partes.length > 1) {
+    // mais de uma tarefa na semana (ex.: cobrindo alguém): um bloco por tarefa, cada um com prazo e frequência
+    var blocos = tarefa.partes.map(function (t, k) {
+      return '<div style="margin-top:14px;padding-top:' + (k ? 14 : 0) + 'px;' + (k ? 'border-top:1px solid ' + TOCAH_COR.border + ';' : '') + '">' +
+          '<div style="font-size:14px;font-weight:bold;color:' + TOCAH_COR.text + ';">' + nomeBonitoTarefa_(t.area).replace(/\s*🐰/, '') +
+          (t.suplenciaDe ? ' <span style="font-size:12px;font-weight:normal;color:' + TOCAH_COR.textMuted + ';">· cobrindo ' + nomeCurto_(t.suplenciaDe) + '</span>' : '') + '</div>' +
+          '<div style="margin-top:6px;">' + (t.prazo ? htmlEmailPill_(prazoBonito_(t.prazo), TOCAH_COR.primarySoft, TOCAH_COR.onPrimarySoft) : '') +
+          (t.freq ? htmlEmailPill_(t.freq, TOCAH_COR.surfaceAlt, TOCAH_COR.textMuted) : '') + '</div>' +
+          htmlEmailDescricao_(String(t.desc || '').replace(/^<b>Cobrindo [^<]*<\/b><br>/, '')).replace('margin-top:12px', 'margin-top:4px') + '</div>';
+    }).join('');
+    return htmlEmailCard_(topo + (statusPill ? '<div style="margin-top:10px;">' + statusPill + '</div>' : '') +
+        '<div style="margin-top:6px;font-size:12px;color:' + TOCAH_COR.textMuted + ';">' + tarefa.partes.length + ' tarefas nesta semana</div>' + blocos + (extraHtml || ''),
+        destaque ? 'border-left:3px solid ' + TOCAH_COR.primary + ';' : '');
+  }
   var pills = '<div style="margin-top:10px;">' + statusPill +
       (tarefa.prazo ? htmlEmailPill_(prazoBonito_(tarefa.prazo), TOCAH_COR.primarySoft, TOCAH_COR.onPrimarySoft) : '') +
       (tarefa.freq ? htmlEmailPill_(tarefa.freq, TOCAH_COR.surfaceAlt, TOCAH_COR.textMuted) : '') +
